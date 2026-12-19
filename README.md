@@ -16,6 +16,22 @@ SnapBridge sends photos from an Android phone to a Mac over the local network. I
 
 Requirements: macOS 13 or newer and the Xcode Command Line Tools (`xcode-select --install`).
 
+### Option A: build a double-click app (recommended)
+
+```bash
+cd mac-receiver
+./package-app.sh
+open SnapBridge.app
+```
+
+The script builds the release binary and packs it as `mac-receiver/SnapBridge.app`. After that, double-click `SnapBridge.app` in Finder to start the receiver. To stop it, choose `Quit` from the camera icon in the menu bar. Run the script again after you change the code; it replaces the app.
+
+The app has only an ad-hoc signature. It is not notarized by Apple. If macOS blocks the first start, open **System Settings > Privacy & Security** and click **Open Anyway**, or run `open SnapBridge.app`.
+
+If the script does not run, start it with `bash package-app.sh`.
+
+### Option B: build and run from Terminal
+
 ```bash
 cd mac-receiver
 swift build -c release

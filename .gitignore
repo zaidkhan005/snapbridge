@@ -1,6 +1,7 @@
 # macOS / Swift Package Manager
 mac-receiver/.build/
 mac-receiver/.swiftpm/
+mac-receiver/SnapBridge.app/
 .DS_Store
 
 # Android / Gradle
