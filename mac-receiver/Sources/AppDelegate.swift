@@ -4,6 +4,7 @@ import Foundation
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let model = AppModel()
     private var windowController: SnapBridgeWindowController?
+    private var editorController: PhotoEditorWindowController?
     private var statusItem: NSStatusItem?
     private let menu = NSMenu()
     private let addressItem = NSMenuItem(title: "Mac IP (en0): checking...", action: nil, keyEquivalent: "")
@@ -14,6 +15,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         setupMenuBar()
+
+        // Clicking the floating thumbnail opens the photo editor.
+        thumbnailController.onOpen = { [weak self] image in
+            self?.openEditor(image: image)
+        }
 
         server = HTTPServer { [weak self] jpeg in
             self?.acceptIncomingJPEG(jpeg) ?? false
@@ -60,6 +66,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let openItem = NSMenuItem(title: "Open SnapBridge", action: #selector(openWindow), keyEquivalent: "o")
         openItem.target = self
         menu.addItem(openItem)
+
+        let editItem = NSMenuItem(title: "Edit Last Photo", action: #selector(editLastPhoto), keyEquivalent: "e")
+        editItem.target = self
+        menu.addItem(editItem)
         menu.addItem(.separator())
 
         addressItem.isEnabled = false
@@ -235,6 +245,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             windowController = SnapBridgeWindowController(model: model)
         }
         windowController?.show()
+    }
+
+    @objc private func editLastPhoto() {
+        guard let image = NSImage(contentsOf: latestFileURL) else {
+            NSSound.beep()
+            return
+        }
+        openEditor(image: image)
+    }
+
+    private func openEditor(image: NSImage) {
+        editorController?.closeEditor()
+
+        let controller = PhotoEditorWindowController(image: image)
+        controller.onClosed = { [weak self, weak controller] in
+            guard let self, let controller, self.editorController === controller else { return }
+            self.editorController = nil
+        }
+        editorController = controller
+        controller.show()
     }
 
     @objc private func quit() {

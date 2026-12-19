@@ -7,6 +7,7 @@ private struct ThumbnailView: View {
     let image: NSImage
     let dragURL: URL
     let onClose: () -> Void
+    let onOpen: () -> Void
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -38,11 +39,15 @@ private struct ThumbnailView: View {
                 .stroke(Color.white.opacity(0.18), lineWidth: 1)
         )
         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .onTapGesture {
+            onOpen()
+        }
         .onDrag {
             // Dragging exposes a real JPEG file URL, so browsers and chat apps
             // treat it like a file dropped from Finder.
             NSItemProvider(contentsOf: dragURL) ?? NSItemProvider()
         }
+        .help("Click to edit, or drag to send the photo")
     }
 }
 
@@ -88,6 +93,8 @@ private final class ThumbnailHostingView: NSHostingView<ThumbnailView> {
 
 /// Owns the floating thumbnail panel, its hover-aware timer, and its placement.
 final class ThumbnailPanelController {
+    /// Called when the user clicks the thumbnail. Opens the photo editor.
+    var onOpen: ((NSImage) -> Void)?
     private let panel: ThumbnailPanel
     private var hostingView: ThumbnailHostingView?
     private var dismissTimer: Timer?
@@ -120,7 +127,8 @@ final class ThumbnailPanelController {
         let view = ThumbnailView(
             image: image,
             dragURL: dragURL,
-            onClose: { [weak self] in self?.dismiss() }
+            onClose: { [weak self] in self?.dismiss() },
+            onOpen: { [weak self] in self?.onOpen?(image) }
         )
 
         if let hostingView {
