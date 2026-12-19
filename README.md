@@ -78,7 +78,10 @@ The camera icon in the menu bar contains:
 - Shown in a 220x160 floating panel in the bottom-right corner of the main screen, 20 px from the edges.
 - The panel closes after 15 seconds. Hovering over it pauses the timer. The X in the top-left closes it at once.
 - Drag the thumbnail into Chrome, Safari, or Claude Desktop to attach the JPEG file.
-- Click the thumbnail to open the photo editor. Drag on the photo to mark a rectangular part. The card at the bottom shows the cut-out picture and its size. Hold and drag that card into your chat; the app also copies the new picture to the clipboard and closes the editor when the drag ends.
+- Click the thumbnail to open the photo editor. In the editor:
+  - **Brush** is the default tool. Drag on the photo to draw freehand strokes with the selected color (red, yellow, green, blue, white, black) and thickness. Use Undo to remove the last stroke and Clear to remove all marks.
+  - **Cut** keeps only the rectangular part you drag over the photo. Use full picture removes the cut.
+  - The pulsing orange **HOLD + DRAG** card at the bottom shows the new picture (cut and brush strokes applied). A large arrow points right with the text INTO YOUR CHAT. Hold and drag the card into your chat; the app also copies the new picture to the clipboard and closes the editor when the drag ends. A plain click on the card copies the picture without closing the editor.
 
 ### Optional local test
 
