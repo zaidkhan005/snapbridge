@@ -15,6 +15,9 @@ data class Endpoint(val host: String, val port: Int) {
 
     val uploadUrl: String
         get() = "http://$hostForUrl:$port/upload"
+
+    val selectUrl: String
+        get() = "http://$hostForUrl:$port/select"
 }
 
 /**

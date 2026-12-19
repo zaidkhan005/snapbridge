@@ -9,6 +9,12 @@
     <string name="status_invalid">Enter a valid IP:Port</string>
     <string name="status_enter_endpoint">Enter Mac IP:Port</string>
     <string name="status_discovery_unavailable">Discovery unavailable — enter IP:Port</string>
+    <string name="status_choose_mac">Choose your Mac (%1$d found)</string>
+
+    <string name="choose_device">Devices</string>
+    <string name="choose_device_title">Choose your Mac</string>
+    <string name="selected_device">Selected %1$s</string>
+    <string name="no_devices_found">No Macs found yet</string>
 
     <string name="manual_endpoint_hint">Mac IP:Port (port 8765)</string>
     <string name="use_manual">Use</string>
