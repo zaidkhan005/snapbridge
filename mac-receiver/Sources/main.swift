@@ -759,8 +759,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
 
 // MARK: - Entry point
 
-let application = NSApplication.shared
-let appDelegate = AppDelegate()
+private let application = NSApplication.shared
+private let appDelegate = AppDelegate()
 application.delegate = appDelegate
 application.setActivationPolicy(.accessory)
 application.run()
