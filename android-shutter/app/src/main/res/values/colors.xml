@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="white">#FFFFFFFF</color>
+    <color name="black">#FF000000</color>
+
+    <color name="snap_green">#FF167A3A</color>
+    <color name="pill_connected">#FF167A3A</color>
+    <color name="pill_searching">#CC1F2937</color>
+    <color name="pill_manual">#FF1558B0</color>
+    <color name="pill_fallback">#FF7A5200</color>
+    <color name="pill_error">#FFB3261E</color>
+    <color name="dot_light">#FFFFFFFF</color>
+    <color name="dot_searching">#FFFFC857</color>
+
+    <color name="indicator_success">#FF167A3A</color>
+    <color name="indicator_error">#FFB3261E</color>
+    <color name="indicator_neutral">#CC111827</color>
+
+    <color name="surface_dark">#CC111827</color>
+    <color name="input_background">#E61F2937</color>
+    <color name="input_stroke">#4DFFFFFF</color>
+    <color name="permission_card">#E6111827</color>
+    <color name="ic_launcher_background">#FF0E5A4A</color>
+</resources>

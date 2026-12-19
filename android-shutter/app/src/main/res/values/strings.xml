@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SnapBridge Shutter</string>
+
+    <string name="status_searching">Searching for SnapBridgeMac…</string>
+    <string name="status_connected">Connected: %1$s</string>
+    <string name="status_manual">Manual: %1$s</string>
+    <string name="status_manual_fallback">Manual fallback: %1$s</string>
+    <string name="status_invalid">Enter a valid IP:Port</string>
+    <string name="status_enter_endpoint">Enter Mac IP:Port</string>
+    <string name="status_discovery_unavailable">Discovery unavailable — enter IP:Port</string>
+
+    <string name="manual_endpoint_hint">Mac IP:Port (port 8765)</string>
+    <string name="use_manual">Use</string>
+    <string name="shutter_description">Capture and send photo</string>
+
+    <string name="permission_title">Camera access</string>
+    <string name="permission_message">SnapBridge needs the camera to take photos for your Mac.</string>
+    <string name="permission_message_settings">Camera access is off. Turn it on in Settings to take photos.</string>
+    <string name="permission_allow">Allow camera</string>
+    <string name="permission_settings">Open settings</string>
+
+    <string name="using_manual_endpoint">Using manual address %1$s</string>
+    <string name="sending_to">Sending to %1$s…</string>
+    <string name="sent_success">Sent to Mac clipboard</string>
+    <string name="enter_valid_endpoint">Enter IP:Port, for example 192.168.1.5:8765</string>
+    <string name="error_no_target">No Mac found. Enter IP:Port above.</string>
+    <string name="error_invalid_address">Invalid Mac address</string>
+    <string name="error_no_camera">No camera found on this device</string>
+    <string name="error_camera_unavailable">Camera unavailable</string>
+    <string name="error_camera_permission">Camera permission is needed</string>
+    <string name="error_camera_not_ready">Camera is not ready yet</string>
+    <string name="error_process_photo">Could not process the photo</string>
+    <string name="error_capture_failed">Capture failed</string>
+    <string name="error_send_failed">Send failed: %1$s</string>
+    <string name="error_http">Send failed: Mac returned HTTP %1$d</string>
+    <string name="error_timeout">timeout</string>
+    <string name="error_unknown_host">unknown host</string>
+    <string name="error_cannot_reach">cannot reach Mac</string>
+</resources>
