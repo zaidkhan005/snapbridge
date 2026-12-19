@@ -3,6 +3,13 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// The release workflow passes the commit SHA and run number. Local builds use
+// the defaults and never ask for an update.
+val snapbridgeBuildId = providers.gradleProperty("snapbridgeBuildId")
+    .orNull?.trim().orEmpty().ifEmpty { "dev" }
+val snapbridgeVersionCode = providers.gradleProperty("snapbridgeVersionCode")
+    .orNull?.toIntOrNull() ?: 4
+
 android {
     namespace = "com.snapbridge.shutter"
     compileSdk = 35
@@ -12,8 +19,9 @@ android {
         applicationId = "com.snapbridge.shutter"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = maxOf(4, snapbridgeVersionCode)
+        versionName = "1.3"
+        resValue("string", "build_id", snapbridgeBuildId)
     }
 
     buildTypes {

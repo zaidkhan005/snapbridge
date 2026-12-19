@@ -58,4 +58,19 @@
     <string name="error_timeout">timeout</string>
     <string name="error_unknown_host">unknown host</string>
     <string name="error_cannot_reach">cannot reach Mac</string>
+
+    <string name="update_title">Update required</string>
+    <string name="update_message">A new version of SnapBridge Shutter is on GitHub. Update now to keep using the app.</string>
+    <string name="update_now">Update now</string>
+    <string name="update_downloading">Downloading update…</string>
+    <string name="update_install">Install update</string>
+    <string name="update_try_again">Try again</string>
+    <string name="update_allow_install_message">Allow SnapBridge Shutter to install apps. Then come back and tap Install update.</string>
+    <string name="update_waiting_install_message">Follow the Android prompt to install the update. Open SnapBridge Shutter again when it finishes.</string>
+    <string name="update_error_address">Could not build the download address.</string>
+    <string name="update_error_download">The download failed. Check your internet connection and try again.</string>
+    <string name="update_error_save">Could not save the update package. Try again.</string>
+    <string name="update_error_empty">The update package is empty. Try again.</string>
+    <string name="update_error_http">GitHub did not send the update package (HTTP %1$d). Try again.</string>
+    <string name="update_error_installer">Could not open the Android installer. Try again.</string>
 </resources>
