@@ -14,6 +14,26 @@ Ready-to-use packages are on the GitHub Releases page (the repo is public):
 
 The Mac app is ad-hoc signed and not notarized. If macOS blocks the first start, open System Settings > Privacy & Security and click Open Anyway.
 
+## In-app updates (version 1.3)
+
+Both apps keep themselves up to date from these two releases. Each app checks only its own release:
+
+- The Mac app reads `version.txt` from `mac-latest` and downloads `SnapBridge-macOS.zip`.
+- The Android app reads `version.txt` from `android-latest` and downloads `SnapBridge-Shutter.apk`.
+
+How it works:
+
+1. The build workflows write the commit SHA of the build into each package: `SnapBridgeBuildId` in the Mac app's `Info.plist` and the `build_id` string resource in the Android app. They also upload a `version.txt` file with the same SHA next to the package.
+2. Each app fetches `version.txt` at launch, when it comes to the foreground, and every 2 minutes. The request has a short timeout. If GitHub cannot be reached, the app keeps working.
+3. When the SHA in `version.txt` is different from the SHA inside the app, a full-screen update prompt covers the app. The prompt has an `Update now` button that downloads the package and installs it.
+   - **Mac:** the receiver stops and the menu items do nothing. The button downloads the zip, unzips it, checks its `SnapBridgeBuildId`, replaces `SnapBridge.app`, and opens the new app. If SnapBridge runs from a temporary location (App Translocation), the prompt asks you to move the app to Applications first.
+   - **Android:** discovery stops and the shutter does nothing. The button downloads the APK with a progress bar and opens the Android installer. If Android asks for permission to install unknown apps, the prompt shows an `Install update` button to open the permission screen first. The update restarts the app when it is installed.
+4. The app works again only after the new package is installed. Its build id then matches `version.txt`.
+
+Each app has its own release, so only the app that was rebuilt gets the prompt. A push that changes only `android-shutter/` prompts the Android app and not the Mac app. A push that changes only `mac-receiver/` prompts the Mac app and not the Android app. A push that changes both prompts both apps.
+
+Local builds from source, and builds without the workflow properties, have the build id `dev`. They never show the update prompt. The first package with this feature must be installed by hand one time, because older builds do not check for updates.
+
 ## How it works
 
 1. The Mac app listens on `0.0.0.0:8765` and advertises `_snapbridge._tcp` with Bonjour. The service name is the Mac's computer name. A Bonjour TXT record carries `id` (a stable id for this Mac) and `name`.
@@ -152,7 +172,7 @@ You can also build and install in one step:
 ./gradlew installDebug
 ```
 
-## Using the phone app (version 1.2)
+## Using the phone app (version 1.3)
 
 1. Connect the phone and the Mac to the same Wi-Fi network, **or** turn on the phone's Mobile Hotspot and join it from the Mac.
 2. Start the Mac receiver.
