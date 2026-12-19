@@ -1,0 +1,243 @@
+import AppKit
+import Foundation
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    let model = AppModel()
+    private var windowController: SnapBridgeWindowController?
+    private var statusItem: NSStatusItem?
+    private let menu = NSMenu()
+    private let addressItem = NSMenuItem(title: "Mac IP (en0): checking...", action: nil, keyEquivalent: "")
+    private let thumbnailController = ThumbnailPanelController()
+    private var server: HTTPServer?
+    private var addressTimer: Timer?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        setupMenuBar()
+
+        server = HTTPServer { [weak self] jpeg in
+            self?.acceptIncomingJPEG(jpeg) ?? false
+        }
+        server?.start()
+
+        refreshAddress()
+        let timer = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
+            self?.refreshAddress()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        addressTimer = timer
+
+        // Show the main window so the user sees the status and permissions.
+        openWindow()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            openWindow()
+        }
+        return true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        addressTimer?.invalidate()
+        addressTimer = nil
+        server?.stop()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    private func setupMenuBar() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = item.button {
+            let icon = NSImage(systemSymbolName: "camera.fill", accessibilityDescription: "SnapBridge")
+            icon?.isTemplate = true
+            button.image = icon
+            button.toolTip = "SnapBridge photo receiver"
+        }
+
+        let openItem = NSMenuItem(title: "Open SnapBridge", action: #selector(openWindow), keyEquivalent: "o")
+        openItem.target = self
+        menu.addItem(openItem)
+        menu.addItem(.separator())
+
+        addressItem.isEnabled = false
+        menu.addItem(addressItem)
+        menu.addItem(.separator())
+
+        let testItem = NSMenuItem(title: "Test Thumbnail", action: #selector(showTestThumbnail), keyEquivalent: "")
+        testItem.target = self
+        menu.addItem(testItem)
+
+        menu.addItem(.separator())
+        let quitItem = NSMenuItem(title: "Quit", action: #selector(quit), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        menu.delegate = self
+        item.menu = menu
+        statusItem = item
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        refreshAddress()
+    }
+
+    private func refreshAddress() {
+        if let address = en0IPv4Address() {
+            addressItem.title = "Mac IP (en0): \(address):\(serverPort)"
+            model.addressText = "\(address):\(serverPort)"
+        } else {
+            addressItem.title = "Mac IP (en0): not available"
+            model.addressText = "Not available"
+        }
+    }
+
+    /// Returns the current IPv4 address of en0, or nil when en0 has none.
+    private func en0IPv4Address() -> String? {
+        var addressList: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&addressList) == 0, let first = addressList else { return nil }
+        defer { freeifaddrs(first) }
+
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let current = cursor {
+            let entry = current.pointee
+            cursor = entry.ifa_next
+
+            guard let socketAddress = entry.ifa_addr,
+                  socketAddress.pointee.sa_family == UInt8(AF_INET),
+                  String(cString: entry.ifa_name) == "en0" else {
+                continue
+            }
+
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            let result = getnameinfo(
+                socketAddress,
+                socklen_t(socketAddress.pointee.sa_len),
+                &host,
+                socklen_t(host.count),
+                nil,
+                0,
+                NI_NUMERICHOST
+            )
+            if result == 0 {
+                return String(cString: host)
+            }
+        }
+        return nil
+    }
+
+    /// Called on the server queue. Saves the JPEG, then updates the UI on main.
+    private func acceptIncomingJPEG(_ jpeg: Data) -> Bool {
+        guard jpeg.count >= 3,
+              jpeg[jpeg.startIndex] == 0xFF,
+              jpeg[jpeg.startIndex + 1] == 0xD8,
+              jpeg[jpeg.startIndex + 2] == 0xFF else {
+            return false
+        }
+
+        do {
+            try jpeg.write(to: latestFileURL, options: .atomic)
+        } catch {
+            NSLog("SnapBridge: could not save JPEG: %@", String(describing: error))
+            return false
+        }
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let image = NSImage(data: jpeg) else {
+                NSLog("SnapBridge: saved JPEG could not be decoded as an image")
+                return
+            }
+
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            let wrotePasteboard = pasteboard.writeObjects([image, latestFileURL as NSURL])
+            if !wrotePasteboard {
+                NSLog("SnapBridge: could not write the image and file URL to the pasteboard")
+            }
+
+            self.thumbnailController.show(image: image, dragURL: latestFileURL)
+        }
+
+        return true
+    }
+
+    @objc private func showTestThumbnail() {
+        let image = makeTestImage()
+        var dragURL = testFileURL
+
+        if let data = jpegData(from: image, quality: 0.85),
+           (try? data.write(to: testFileURL, options: .atomic)) != nil {
+            dragURL = testFileURL
+        } else if FileManager.default.fileExists(atPath: latestFileURL.path) {
+            dragURL = latestFileURL
+        }
+
+        thumbnailController.show(image: image, dragURL: dragURL)
+    }
+
+    private func makeTestImage() -> NSImage {
+        let size = NSSize(width: 880, height: 640)
+        return NSImage(size: size, flipped: false) { rect in
+            let gradient = NSGradient(colors: [
+                NSColor(calibratedRed: 0.05, green: 0.37, blue: 0.33, alpha: 1),
+                NSColor(calibratedRed: 0.03, green: 0.11, blue: 0.19, alpha: 1)
+            ])
+            gradient?.draw(in: rect, angle: -35)
+
+            // Simple camera shape in the middle of the card.
+            let body = NSRect(x: 240, y: 200, width: 400, height: 250)
+            NSColor.white.withAlphaComponent(0.95).setFill()
+            NSBezierPath(roundedRect: body, xRadius: 42, yRadius: 42).fill()
+
+            let bump = NSRect(x: 365, y: 432, width: 150, height: 52)
+            NSBezierPath(roundedRect: bump, xRadius: 20, yRadius: 20).fill()
+
+            let lensCenter = NSPoint(x: 440, y: 325)
+            NSColor(calibratedRed: 0.05, green: 0.33, blue: 0.30, alpha: 1).setFill()
+            NSBezierPath(ovalIn: NSRect(x: lensCenter.x - 92, y: lensCenter.y - 92, width: 184, height: 184)).fill()
+
+            NSColor.white.setFill()
+            NSBezierPath(ovalIn: NSRect(x: lensCenter.x - 64, y: lensCenter.y - 64, width: 128, height: 128)).fill()
+
+            NSColor(calibratedRed: 0.05, green: 0.33, blue: 0.30, alpha: 1).setFill()
+            NSBezierPath(ovalIn: NSRect(x: lensCenter.x - 42, y: lensCenter.y - 42, width: 84, height: 84)).fill()
+
+            NSColor.white.withAlphaComponent(0.8).setFill()
+            NSBezierPath(ovalIn: NSRect(x: lensCenter.x - 30, y: lensCenter.y + 12, width: 24, height: 24)).fill()
+
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.alignment = .center
+            let title = "SnapBridge test capture" as NSString
+            title.draw(
+                in: NSRect(x: 0, y: 92, width: rect.width, height: 58),
+                withAttributes: [
+                    .font: NSFont.systemFont(ofSize: 40, weight: .semibold),
+                    .foregroundColor: NSColor.white.withAlphaComponent(0.92),
+                    .paragraphStyle: paragraph
+                ]
+            )
+            return true
+        }
+    }
+
+    private func jpegData(from image: NSImage, quality: CGFloat) -> Data? {
+        guard let tiff = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff) else {
+            return nil
+        }
+        return bitmap.representation(using: .jpeg, properties: [.compressionFactor: quality])
+    }
+
+    @objc private func openWindow() {
+        if windowController == nil {
+            windowController = SnapBridgeWindowController(model: model)
+        }
+        windowController?.show()
+    }
+
+    @objc private func quit() {
+        NSApp.terminate(nil)
+    }
+}
