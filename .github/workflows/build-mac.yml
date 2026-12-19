@@ -1,0 +1,55 @@
+name: Build SnapBridge for Mac
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "mac-receiver/**"
+      - ".github/workflows/build-mac.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build universal app bundle
+        run: |
+          set -euo pipefail
+          cd mac-receiver
+          swift build -c release --arch arm64 --arch x86_64
+          BIN="$(find .build -type f -name SnapBridgeMac | head -n 1)"
+          test -n "$BIN"
+          APP="SnapBridge.app"
+          rm -rf "$APP"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp "$BIN" "$APP/Contents/MacOS/SnapBridgeMac"
+          cp Sources/Info.plist "$APP/Contents/Info.plist"
+          printf 'APPL????' > "$APP/Contents/PkgInfo"
+          codesign --force --sign - "$APP"
+          lipo -archs "$APP/Contents/MacOS/SnapBridgeMac"
+          ditto -c -k --keepParent "$APP" SnapBridge-macOS.zip
+          ls -l SnapBridge-macOS.zip
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapBridge-macOS
+          path: mac-receiver/SnapBridge-macOS.zip
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd mac-receiver
+          if gh release view mac-latest >/dev/null 2>&1; then
+            gh release upload mac-latest SnapBridge-macOS.zip --clobber
+          else
+            gh release create mac-latest SnapBridge-macOS.zip \
+              --title "SnapBridge for Mac" \
+              --notes "Download SnapBridge-macOS.zip, unzip it, and open SnapBridge.app. The app is not notarized. If macOS blocks the first start, open System Settings > Privacy & Security and click Open Anyway."
+          fi
