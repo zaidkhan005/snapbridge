@@ -124,7 +124,11 @@ class MainActivity : ComponentActivity() {
     private var permissionAsked = false
 
     private val imageExecutor: ExecutorService = Executors.newSingleThreadExecutor()
-    private val mainExecutor = ContextCompat.getMainExecutor(this)
+
+    // Resolved lazily: field initializers run in the constructor, before the
+    // activity is attached to a context, and getMainExecutor() needs that context.
+    // The name avoids a JVM signature clash with Activity.getMainExecutor().
+    private val mainThreadExecutor by lazy { ContextCompat.getMainExecutor(this) }
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -521,7 +525,7 @@ class MainActivity : ComponentActivity() {
                 Log.e(TAG, "Camera start failed", e)
                 showIndicator(getString(R.string.error_camera_unavailable), IndicatorKind.ERROR)
             }
-        }, mainExecutor)
+        }, mainThreadExecutor)
     }
 
     private fun setupFocus() {
