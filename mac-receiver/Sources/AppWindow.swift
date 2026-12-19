@@ -4,20 +4,29 @@ import SwiftUI
 /// The main SnapBridge window.
 struct AppWindowView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var updates: UpdateManager
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            header
-            statusCard
-            deviceCard
-            permissionCard
-            startupCard
-            Spacer(minLength: 0)
-            footer
+        ZStack(alignment: .topLeading) {
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                statusCard
+                deviceCard
+                permissionCard
+                startupCard
+                Spacer(minLength: 0)
+                footer
+            }
+            .padding(22)
+            .frame(width: 430, height: 720, alignment: .topLeading)
+            .background(Color(nsColor: .windowBackgroundColor))
+
+            if updates.updateRequired {
+                UpdateOverlayView(updates: updates)
+                    .frame(width: 430, height: 720)
+            }
         }
-        .padding(22)
-        .frame(width: 430, height: 720, alignment: .topLeading)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .frame(width: 430, height: 720)
     }
 
     private var header: some View {
@@ -256,10 +265,115 @@ struct AppWindowView: View {
     }
 }
 
+/// Full-window prompt shown when GitHub has a newer Mac package.
+/// It covers the window, so the app cannot be used until it is updated.
+struct UpdateOverlayView: View {
+    @ObservedObject var updates: UpdateManager
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.62)
+            VStack(spacing: 12) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 40, weight: .semibold))
+                    .foregroundColor(.orange)
+                Text("Update required")
+                    .font(.system(size: 20, weight: .bold))
+                Text("A new version of SnapBridge for Mac is on GitHub. Update now to keep using SnapBridge.")
+                    .font(.system(size: 13))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundColor(.secondary)
+
+                progressArea
+
+                if case .failed(let message) = updates.phase {
+                    Text(message)
+                        .font(.system(size: 11))
+                        .foregroundColor(.red)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Button(action: { updates.startUpdate() }) {
+                    Text(buttonTitle)
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(isBusy)
+
+                Button("Open release page on GitHub") {
+                    NSWorkspace.shared.open(UpdateManager.releasePageURL)
+                }
+                .buttonStyle(.link)
+                .font(.system(size: 11))
+            }
+            .padding(22)
+            .frame(width: 330)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color(nsColor: .windowBackgroundColor))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.3), radius: 18, y: 8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+    }
+
+    private var isBusy: Bool {
+        switch updates.phase {
+        case .downloading(_), .preparing:
+            return true
+        case .idle, .failed(_):
+            return false
+        }
+    }
+
+    private var buttonTitle: String {
+        switch updates.phase {
+        case .idle:
+            return "Update now"
+        case .downloading(_):
+            return "Downloading update..."
+        case .preparing:
+            return "Installing update..."
+        case .failed(_):
+            return "Try again"
+        }
+    }
+
+    @ViewBuilder
+    private var progressArea: some View {
+        switch updates.phase {
+        case .downloading(let progress):
+            ProgressView(value: progress)
+                .frame(width: 240)
+            Text("\(Int(progress * 100))%")
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundColor(.secondary)
+        case .preparing:
+            ProgressView()
+                .controlSize(.small)
+            Text("SnapBridge will restart by itself.")
+                .font(.system(size: 11))
+                .foregroundColor(.secondary)
+        case .idle, .failed(_):
+            EmptyView()
+        }
+    }
+}
+
 /// Owns the main window.
 final class SnapBridgeWindowController: NSWindowController {
-    init(model: AppModel) {
-        let hosting = NSHostingController(rootView: AppWindowView(model: model))
+    init(model: AppModel, updates: UpdateManager) {
+        let hosting = NSHostingController(rootView: AppWindowView(model: model, updates: updates))
         let window = NSWindow(contentViewController: hosting)
         window.title = "SnapBridge"
         window.styleMask = [.titled, .closable, .miniaturizable]

@@ -160,6 +160,11 @@ final class ThumbnailPanelController {
         }
     }
 
+    /// Hides the panel right away, for example when an update is required.
+    func hide() {
+        dismiss()
+    }
+
     private func positionOnMainScreen() {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         let visible = screen.visibleFrame

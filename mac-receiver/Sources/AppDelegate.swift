@@ -1,8 +1,11 @@
 import AppKit
+import Combine
 import Foundation
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let model = AppModel()
+    let updates = UpdateManager()
+    private var cancellables = Set<AnyCancellable>()
     private var windowController: SnapBridgeWindowController?
     private var editorController: PhotoEditorWindowController?
     private var statusItem: NSStatusItem?
@@ -29,7 +32,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.acceptPhoneSelection(phone) ?? false
             }
         )
-        server?.start()
+
+        // Block the app and show the update prompt when GitHub has a new package.
+        updates.$updateRequired
+            .receive(on: RunLoop.main)
+            .sink { [weak self] required in
+                guard let self, required else { return }
+                self.blockForUpdate()
+            }
+            .store(in: &cancellables)
+
+        // Start the receiver only after the first update check, so an old app
+        // does not accept photos.
+        updates.start { [weak self] allowed in
+            guard let self else { return }
+            if allowed {
+                self.server?.start()
+            } else {
+                self.blockForUpdate()
+            }
+        }
 
         refreshAddress()
         let timer = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
@@ -143,6 +165,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return nil
     }
 
+    /// Stops the receiver and shows the update prompt. The app does not work
+    /// again until the user installs the new package.
+    private func blockForUpdate() {
+        server?.stop()
+        thumbnailController.hide()
+        editorController?.closeEditor()
+        editorController = nil
+        openWindow()
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     /// Called on the server queue when a phone selects this Mac. The phone
     /// also becomes the chosen phone on this Mac, so the user does not select it again.
     private func acceptPhoneSelection(_ phone: PhoneIdentity) -> Bool {
@@ -155,6 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Called on the server queue. Saves the JPEG, then updates the UI on main.
     private func acceptIncomingJPEG(_ jpeg: Data, from phone: PhoneIdentity) -> Bool {
+        guard !updates.updateRequired else { return false }
         guard jpeg.count >= 3,
               jpeg[jpeg.startIndex] == 0xFF,
               jpeg[jpeg.startIndex + 1] == 0xD8,
@@ -193,6 +227,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func showTestThumbnail() {
+        guard !updates.updateRequired else {
+            openWindow()
+            return
+        }
         let image = makeTestImage()
         var dragURL = testFileURL
 
@@ -261,12 +299,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openWindow() {
         if windowController == nil {
-            windowController = SnapBridgeWindowController(model: model)
+            windowController = SnapBridgeWindowController(model: model, updates: updates)
         }
         windowController?.show()
     }
 
     @objc private func editLastPhoto() {
+        guard !updates.updateRequired else {
+            openWindow()
+            return
+        }
         guard let image = NSImage(contentsOf: latestFileURL) else {
             NSSound.beep()
             return
