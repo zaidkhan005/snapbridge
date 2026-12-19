@@ -11,6 +11,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Matrix
+import android.hardware.camera2.CameraCharacteristics
 import android.net.Uri
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -28,11 +29,13 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
@@ -40,12 +43,15 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.ZoomState
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.Observer
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.ConnectException
@@ -97,6 +103,11 @@ class MainActivity : ComponentActivity() {
     private lateinit var permissionPanel: View
     private lateinit var permissionMessage: TextView
     private lateinit var permissionButton: Button
+    private lateinit var zoomBar: SeekBar
+    private lateinit var zoomLabel: TextView
+    private lateinit var zoomOutButton: Button
+    private lateinit var zoomInButton: Button
+    private lateinit var switchCameraButton: Button
 
     // Storage and discovery
     private lateinit var sharedPrefs: SharedPreferences
@@ -122,6 +133,12 @@ class MainActivity : ComponentActivity() {
     private var cameraBound = false
     private var isSending = false
     private var permissionAsked = false
+
+    private data class CameraChoice(val id: String, val lensFacing: Int?, val label: String)
+    private var cameraChoices: List<CameraChoice> = emptyList()
+    private var currentCameraIndex = 0
+    private var zoomSource: LiveData<ZoomState>? = null
+    private var zoomObserver: Observer<ZoomState>? = null
 
     private val imageExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
@@ -227,6 +244,11 @@ class MainActivity : ComponentActivity() {
         permissionPanel = findViewById(R.id.permissionPanel)
         permissionMessage = findViewById(R.id.permissionMessage)
         permissionButton = findViewById(R.id.permissionButton)
+        zoomBar = findViewById(R.id.zoomBar)
+        zoomLabel = findViewById(R.id.zoomLabel)
+        zoomOutButton = findViewById(R.id.zoomOutButton)
+        zoomInButton = findViewById(R.id.zoomInButton)
+        switchCameraButton = findViewById(R.id.switchCameraButton)
     }
 
     private fun setupInsets() {
@@ -298,6 +320,23 @@ class MainActivity : ComponentActivity() {
         useManualButton.setOnClickListener { applyManualEndpoint() }
         shutterButton.setOnClickListener { onShutterPressed() }
         permissionButton.setOnClickListener { onPermissionButtonClicked() }
+        switchCameraButton.setOnClickListener { switchCamera() }
+        zoomOutButton.setOnClickListener { stepZoom(-10) }
+        zoomInButton.setOnClickListener { stepZoom(10) }
+        zoomBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    camera?.cameraControl?.setLinearZoom(progress / 100f)
+                }
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        setZoomControlsEnabled(false)
+        switchCameraButton.isEnabled = false
+        switchCameraButton.alpha = 0.45f
     }
 
     private fun setManualText(endpoint: Endpoint) {
@@ -497,35 +536,187 @@ class MainActivity : ComponentActivity() {
             if (isFinishing || isDestroyed || cameraBound) return@addListener
             try {
                 val provider = providerFuture.get()
-                val selector = when {
-                    provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) ->
-                        CameraSelector.DEFAULT_BACK_CAMERA
-                    provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) ->
-                        CameraSelector.DEFAULT_FRONT_CAMERA
-                    else -> {
-                        showIndicator(getString(R.string.error_no_camera), IndicatorKind.ERROR)
-                        return@addListener
-                    }
+                if (cameraChoices.isEmpty()) {
+                    cameraChoices = buildCameraChoices(provider)
                 }
-
-                val preview = Preview.Builder()
-                    .build()
-                    .also { it.setSurfaceProvider(previewView.surfaceProvider) }
-
-                val capture = ImageCapture.Builder()
-                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                    .setTargetRotation(previewView.display?.rotation ?: Surface.ROTATION_0)
-                    .build()
-
-                provider.unbindAll()
-                camera = provider.bindToLifecycle(this, selector, preview, capture)
-                imageCapture = capture
-                cameraBound = true
+                if (cameraChoices.isEmpty()) {
+                    showIndicator(getString(R.string.error_no_camera), IndicatorKind.ERROR)
+                    return@addListener
+                }
+                currentCameraIndex = preferredCameraIndex()
+                bindCamera(provider, cameraChoices[currentCameraIndex])
             } catch (e: Exception) {
                 Log.e(TAG, "Camera start failed", e)
                 showIndicator(getString(R.string.error_camera_unavailable), IndicatorKind.ERROR)
             }
         }, mainThreadExecutor)
+    }
+
+    private fun buildCameraChoices(provider: ProcessCameraProvider): List<CameraChoice> {
+        val choices = mutableListOf<CameraChoice>()
+        var backCount = 0
+        var frontCount = 0
+        var otherCount = 0
+
+        for (info in provider.availableCameraInfos) {
+            val cameraId = try {
+                Camera2CameraInfo.from(info).cameraId
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not read camera id", e)
+                ""
+            }
+            val facing = info.lensFacing
+            val label = when (facing) {
+                CameraCharacteristics.LENS_FACING_BACK -> {
+                    backCount++
+                    if (backCount == 1) getString(R.string.camera_back)
+                    else getString(R.string.camera_back_n, backCount)
+                }
+                CameraCharacteristics.LENS_FACING_FRONT -> {
+                    frontCount++
+                    if (frontCount == 1) getString(R.string.camera_front)
+                    else getString(R.string.camera_front_n, frontCount)
+                }
+                else -> {
+                    otherCount++
+                    if (otherCount == 1) getString(R.string.camera_other)
+                    else getString(R.string.camera_other_n, otherCount)
+                }
+            }
+            choices.add(CameraChoice(cameraId, facing, label))
+        }
+
+        // Back cameras first, then front, then other cameras.
+        return choices.sortedBy {
+            when (it.lensFacing) {
+                CameraCharacteristics.LENS_FACING_BACK -> 0
+                CameraCharacteristics.LENS_FACING_FRONT -> 1
+                else -> 2
+            }
+        }
+    }
+
+    private fun preferredCameraIndex(): Int {
+        val backIndex = cameraChoices.indexOfFirst {
+            it.lensFacing == CameraCharacteristics.LENS_FACING_BACK
+        }
+        return if (backIndex >= 0) backIndex else 0
+    }
+
+    private fun bindCamera(provider: ProcessCameraProvider, choice: CameraChoice) {
+        val preview = Preview.Builder()
+            .build()
+            .also { it.setSurfaceProvider(previewView.surfaceProvider) }
+
+        val capture = ImageCapture.Builder()
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setTargetRotation(previewView.display?.rotation ?: Surface.ROTATION_0)
+            .build()
+
+        provider.unbindAll()
+
+        val bound = try {
+            val selector = CameraSelector.Builder()
+                .addCameraFilter { cameraInfos ->
+                    cameraInfos.filter { info ->
+                        try {
+                            Camera2CameraInfo.from(info).cameraId == choice.id
+                        } catch (e: Exception) {
+                            false
+                        }
+                    }
+                }
+                .build()
+            provider.bindToLifecycle(this, selector, preview, capture)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not bind selected camera, using default", e)
+            val fallback = when (choice.lensFacing) {
+                CameraCharacteristics.LENS_FACING_FRONT -> CameraSelector.DEFAULT_FRONT_CAMERA
+                else -> CameraSelector.DEFAULT_BACK_CAMERA
+            }
+            provider.bindToLifecycle(this, fallback, preview, capture)
+        }
+
+        camera = bound
+        imageCapture = capture
+        cameraBound = true
+        observeZoom(bound)
+        updateSwitchCameraButton()
+    }
+
+    private fun updateSwitchCameraButton() {
+        val enabled = cameraBound && cameraChoices.size > 1
+        switchCameraButton.isEnabled = enabled
+        switchCameraButton.alpha = if (enabled) 1f else 0.45f
+    }
+
+    private fun switchCamera() {
+        if (isSending) return
+        if (cameraChoices.size < 2) {
+            showIndicator(getString(R.string.camera_only_one), IndicatorKind.NEUTRAL)
+            return
+        }
+
+        val nextIndex = (currentCameraIndex + 1) % cameraChoices.size
+        val choice = cameraChoices[nextIndex]
+        val providerFuture = ProcessCameraProvider.getInstance(this)
+        providerFuture.addListener({
+            if (isFinishing || isDestroyed) return@addListener
+            try {
+                val provider = providerFuture.get()
+                currentCameraIndex = nextIndex
+                bindCamera(provider, choice)
+                zoomBar.progress = 0
+                showIndicator(getString(R.string.camera_switched, choice.label), IndicatorKind.NEUTRAL)
+            } catch (e: Exception) {
+                Log.e(TAG, "Camera switch failed", e)
+                showIndicator(getString(R.string.error_camera_unavailable), IndicatorKind.ERROR)
+            }
+        }, mainThreadExecutor)
+    }
+
+    // ---------------------------------------------------------------------
+    // Zoom
+    // ---------------------------------------------------------------------
+
+    private fun observeZoom(bound: Camera) {
+        zoomObserver?.let { observer -> zoomSource?.removeObserver(observer) }
+        zoomObserver = null
+        zoomSource = null
+
+        zoomBar.progress = 0
+        setZoomControlsEnabled(false)
+
+        val live = bound.cameraInfo.zoomState
+        val observer = Observer<ZoomState> { state -> updateZoomUi(state, bound) }
+        zoomSource = live
+        zoomObserver = observer
+        live.observe(this, observer)
+    }
+
+    private fun updateZoomUi(state: ZoomState?, bound: Camera) {
+        val min = state?.minZoomRatio ?: 1f
+        val max = state?.maxZoomRatio ?: 1f
+        val supported = state != null && max > min + 0.01f
+        setZoomControlsEnabled(supported)
+        zoomLabel.text = getString(R.string.zoom_label, state?.zoomRatio ?: 1f)
+    }
+
+    private fun setZoomControlsEnabled(enabled: Boolean) {
+        val alpha = if (enabled) 1f else 0.45f
+        zoomBar.isEnabled = enabled
+        zoomBar.alpha = alpha
+        zoomOutButton.isEnabled = enabled
+        zoomOutButton.alpha = alpha
+        zoomInButton.isEnabled = enabled
+        zoomInButton.alpha = alpha
+    }
+
+    private fun stepZoom(delta: Int) {
+        if (!zoomBar.isEnabled) return
+        val next = (zoomBar.progress + delta).coerceIn(0, zoomBar.max)
+        zoomBar.progress = next
+        camera?.cameraControl?.setLinearZoom(next / 100f)
     }
 
     private fun setupFocus() {
