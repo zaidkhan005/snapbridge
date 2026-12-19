@@ -1,0 +1,226 @@
+import AppKit
+import SwiftUI
+
+/// The main SnapBridge window.
+struct AppWindowView: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            header
+            statusCard
+            permissionCard
+            startupCard
+            Spacer(minLength: 0)
+            footer
+        }
+        .padding(22)
+        .frame(width: 430, height: 620, alignment: .topLeading)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.05, green: 0.45, blue: 0.40),
+                                Color(red: 0.03, green: 0.16, blue: 0.22)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 46, height: 46)
+                Image(systemName: "camera.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundColor(.white)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("SnapBridge")
+                    .font(.system(size: 20, weight: .bold))
+                Text("Photo receiver for your Android phone")
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+            }
+            Spacer()
+        }
+    }
+
+    private var statusCard: some View {
+        card("RECEIVER") {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(Color.green)
+                    .frame(width: 9, height: 9)
+                Text("Receiver is on")
+                    .font(.system(size: 14, weight: .semibold))
+                Spacer()
+                Text("Port \(Int(serverPort))")
+                    .font(.system(size: 12).monospacedDigit())
+                    .foregroundColor(.secondary)
+            }
+            HStack(spacing: 6) {
+                Text("Mac address")
+                    .font(.system(size: 13))
+                    .foregroundColor(.secondary)
+                Text(model.addressText)
+                    .font(.system(size: 13, weight: .medium))
+                    .textSelection(.enabled)
+                Spacer()
+            }
+            Text("Open SnapBridge Shutter on your phone. It finds this Mac on Wi-Fi or on your phone's hotspot.")
+                .font(.system(size: 12))
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var permissionCard: some View {
+        card("LOCAL NETWORK ACCESS") {
+            switch model.permission {
+            case .checking:
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Checking Local Network access...")
+                        .font(.system(size: 13))
+                }
+            case .allowed:
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Text("Allowed. Your phone can find this Mac.")
+                        .font(.system(size: 13))
+                    Spacer()
+                    Button("Check again") {
+                        model.refreshPermission(showChecking: true)
+                    }
+                    .controlSize(.small)
+                }
+            case .denied:
+                permissionProblem(
+                    title: "Blocked. Your phone cannot find this Mac.",
+                    detail: "macOS did not get the Allow click. Open System Settings, go to Privacy & Security > Local Network, and turn on SnapBridge. Then quit SnapBridge from the menu bar and open it again."
+                )
+            case .unknown:
+                permissionProblem(
+                    title: "Could not check Local Network access.",
+                    detail: "If your phone cannot find this Mac, open System Settings, go to Privacy & Security > Local Network, and turn on SnapBridge."
+                )
+            }
+        }
+    }
+
+    private func permissionProblem(title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundColor(.orange)
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(detail)
+                .font(.system(size: 12))
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button("Open Local Network Settings") {
+                    openLocalNetworkSettings()
+                }
+                .buttonStyle(.borderedProminent)
+                Button("Check again") {
+                    model.refreshPermission(showChecking: true)
+                }
+            }
+        }
+    }
+
+    private var startupCard: some View {
+        card("STARTUP") {
+            Toggle(isOn: Binding(
+                get: { model.launchAtLogin },
+                set: { model.setLaunchAtLogin($0) }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Open SnapBridge at login")
+                        .font(.system(size: 13))
+                    Text("Start the receiver by itself when you sign in to this Mac.")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                }
+            }
+            .toggleStyle(.switch)
+
+            if let note = model.launchAtLoginNote {
+                Text(note)
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider()
+            Text("SnapBridge keeps running in the menu bar when you close this window. Use the camera icon there to open this window again or to quit.")
+                .font(.system(size: 11))
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func card<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.secondary)
+                .tracking(0.8)
+            content()
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+    }
+
+    private func openLocalNetworkSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+}
+
+/// Owns the main window.
+final class SnapBridgeWindowController: NSWindowController {
+    init(model: AppModel) {
+        let hosting = NSHostingController(rootView: AppWindowView(model: model))
+        let window = NSWindow(contentViewController: hosting)
+        window.title = "SnapBridge"
+        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: 430, height: 620))
+        window.center()
+        super.init(window: window)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func show() {
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
