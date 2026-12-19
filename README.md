@@ -1,2 +1,122 @@
-# snapbridge
-SnapBridge: a local photo bridge. A macOS menu bar receiver and an Android camera app that sends JPEGs over the local network.
+# SnapBridge Local Photo Bridge
+
+SnapBridge sends photos from an Android phone to a Mac over the local network. It works on regular Wi-Fi and when the Mac is connected to the Android phone's Mobile Hotspot. No IP address needs to be retyped when the network changes.
+
+- `mac-receiver/` — a Swift Package Manager menu bar app for macOS 13 or newer. It listens on port 8765, saves the JPEG, copies it to the clipboard, and shows a draggable thumbnail.
+- `android-shutter/` — a single-activity Kotlin Android app (minSdk 26). It finds the Mac with Bonjour, captures with CameraX, and uploads with OkHttp.
+
+## How it works
+
+1. The Mac app listens on `0.0.0.0:8765` and advertises `_snapbridge._tcp` as `SnapBridgeMac` with Bonjour.
+2. The Android app browses for `_snapbridge._tcp` with `NsdManager` on every resume. It resolves the Mac's current IP address and port, fills the `IP:Port` field, and turns the status pill green (`Connected: SnapBridgeMac`).
+3. Tapping the shutter takes a photo in memory. The app applies CameraX's rotation value, scales the width down to 1600 px if needed, compresses it to 85% JPEG, and posts it to `http://<mac-ip>:<port>/upload` with a 3-second timeout.
+4. The Mac app writes the bytes to `/tmp/snap_latest.jpg`, writes both the `NSImage` and the file URL to the general pasteboard, and shows the floating thumbnail.
+
+## 1. Build and run `mac-receiver`
+
+Requirements: macOS 13 or newer and the Xcode Command Line Tools (`xcode-select --install`).
+
+```bash
+cd mac-receiver
+swift build -c release
+swift run -c release
+```
+
+To start the already-built binary without rebuilding:
+
+```bash
+./.build/release/SnapBridgeMac
+```
+
+On the first run, allow Local Network access if macOS asks. If the macOS firewall asks, allow incoming connections.
+
+The camera icon in the menu bar contains:
+
+- `Mac IP (en0): <ip>:8765` — the current IPv4 address for manual fallback.
+- `Test Thumbnail` — shows the floating thumbnail with a sample image.
+- `Quit` — stops the receiver.
+
+When you tap the icon, the IP line refreshes.
+
+### What a received photo does
+
+- Saved to `/tmp/snap_latest.jpg`.
+- Copied to the clipboard as an image plus a file URL. Press `Cmd+V` in a browser or chat app to paste the image.
+- Shown in a 220x160 floating panel in the bottom-right corner of the main screen, 20 px from the edges.
+- The panel closes after 15 seconds. Hovering over it pauses the timer. The `X` in the top-left closes it immediately.
+- Drag the thumbnail into Chrome, Safari, or Claude Desktop to attach the JPEG file.
+
+### Optional local test
+
+With the Mac app running, this command sends a JPEG without using the phone:
+
+```bash
+curl -v -X POST \
+  -H "Content-Type: image/jpeg" \
+  --data-binary @/path/to/photo.jpg \
+  http://127.0.0.1:8765/upload
+```
+
+The server also accepts clients that send `Expect: 100-continue`. The body size limit is 25 MB.
+
+## 2. Build and install `android-shutter`
+
+Requirements:
+
+- JDK 17
+- Android SDK Platform 35
+- Android SDK Build-Tools 35.0.0
+- Android SDK Platform-Tools (`adb`)
+- `ANDROID_HOME` or `ANDROID_SDK_ROOT` set to the Android SDK path
+
+The included Gradle wrapper downloads Gradle 8.9 and the project's build plugins.
+
+Build the debug APK:
+
+```bash
+cd android-shutter
+./gradlew assembleDebug
+```
+
+The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+
+Install it on a connected phone with USB debugging enabled:
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+On Windows, use `gradlew.bat assembleDebug` instead of `./gradlew assembleDebug`.
+
+You can also build and install in one step:
+
+```bash
+./gradlew installDebug
+```
+
+## Using the phone app
+
+1. Connect the phone and the Mac to the same Wi-Fi network, **or** turn on the phone's Mobile Hotspot and connect the Mac to that hotspot.
+2. Start the Mac receiver.
+3. Open **SnapBridge Shutter** and allow camera access.
+4. Wait for the top pill to turn green: `Connected: SnapBridgeMac`.
+5. Tap the large shutter button. A white flash confirms the capture. The indicator above the shutter shows `✓ Sent to Mac clipboard` on success, or a red error message on failure.
+6. Tap the preview to focus before taking a photo.
+
+### Manual fallback
+
+If discovery is blocked on the network, the app keeps an editable `IP:Port` field under the status pill.
+
+1. Read the Mac's address and port from the menu bar, for example `192.168.43.27:8765`.
+2. Type it into the field, or edit the auto-filled value.
+3. Tap **Use** or press the keyboard's Done key.
+
+The value is saved in `SharedPreferences` and is reused after the app restarts. A valid edit also selects manual mode immediately. The status pill shows `Manual: <ip>:<port>`. On the next resume, automatic discovery runs again and replaces the manual value when it finds the Mac. If discovery finds nothing, the saved manual value is used as a fallback.
+
+## Network notes and troubleshooting
+
+- **Hotspot mode:** Start the Android hotspot first, then join it from the Mac. The Mac receiver listens on all interfaces, so the phone finds it on the hotspot network. When the hotspot gives the Mac a new address, the next discovery fills the new address automatically.
+- **Status stays on "Searching":** Make sure both devices are on the same network and that client isolation is off on the Wi-Fi router. Check that the Mac's Local Network permission is allowed in System Settings, and allow incoming connections in the firewall. Then use the manual `IP:Port` fallback.
+- **Wi-Fi and hotspot together:** Android can discover the Mac over either interface. If both are active, the app uses the first `SnapBridgeMac` service that resolves.
+- **`POST /upload` responds 404 or 405:** Use `POST` and the exact path `/upload`.
+- **Security:** This bridge has no pairing or authentication. Anyone on the same local network can post an image to port 8765. Use it only on trusted networks.

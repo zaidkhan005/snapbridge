@@ -1,0 +1,12 @@
+# macOS / Swift Package Manager
+mac-receiver/.build/
+mac-receiver/.swiftpm/
+.DS_Store
+
+# Android / Gradle
+android-shutter/.gradle/
+android-shutter/build/
+android-shutter/app/build/
+android-shutter/local.properties
+android-shutter/.idea/
+*.iml
