@@ -16,6 +16,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Apply source patch and push if needed
+        run: |
+          set -euo pipefail
+          CHANGED=0
+          for PATCH in .github/patches/mac-*.patch; do
+            [ -f "$PATCH" ] || continue
+            if ! git apply --reverse --check "$PATCH" >/dev/null 2>&1; then
+              git apply "$PATCH"
+              CHANGED=1
+            fi
+          done
+          if [ "$CHANGED" = "1" ]; then
+            git config user.name "zaidkhan005"
+            git config user.email "197888861+zaidkhan005@users.noreply.github.com"
+            git add mac-receiver
+            git commit -m "Add update prompt and forced update to the Mac app"
+            git push
+          fi
+
       - name: Build universal app bundle
         run: |
           set -euo pipefail
@@ -28,6 +47,7 @@ jobs:
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
           cp "$BIN" "$APP/Contents/MacOS/SnapBridgeMac"
           cp Sources/Info.plist "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :SnapBridgeBuildId ${GITHUB_SHA}" "$APP/Contents/Info.plist"
           printf 'APPL????' > "$APP/Contents/PkgInfo"
           codesign --force --sign - "$APP"
           lipo -archs "$APP/Contents/MacOS/SnapBridgeMac"
@@ -46,10 +66,14 @@ jobs:
         run: |
           set -euo pipefail
           cd mac-receiver
+          printf '%s\n' "${GITHUB_SHA}" > version.txt
+          NOTES="Download SnapBridge-macOS.zip, unzip it, and open SnapBridge.app. The app is not notarized. If macOS blocks the first start, open System Settings > Privacy & Security and click Open Anyway. SnapBridge checks the mac-latest release for a newer package and shows an update prompt inside the app."
           if gh release view mac-latest >/dev/null 2>&1; then
             gh release upload mac-latest SnapBridge-macOS.zip --clobber
+            gh release upload mac-latest version.txt --clobber
+            gh release edit mac-latest --notes "$NOTES" || true
           else
-            gh release create mac-latest SnapBridge-macOS.zip \
+            gh release create mac-latest SnapBridge-macOS.zip version.txt \
               --title "SnapBridge for Mac" \
-              --notes "Download SnapBridge-macOS.zip, unzip it, and open SnapBridge.app. The app is not notarized. If macOS blocks the first start, open System Settings > Privacy & Security and click Open Anyway."
+              --notes "$NOTES"
           fi
