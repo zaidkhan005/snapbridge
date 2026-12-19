@@ -1,15 +1,24 @@
 # SnapBridge Local Photo Bridge
 
-SnapBridge sends photos from an Android phone to a Mac over the local network. It works on regular Wi-Fi and when the Mac is connected to the Android phone's Mobile Hotspot. No IP address needs to be retyped when the network changes.
+SnapBridge sends photos from an Android phone to a Mac over the local network. It works on regular Wi-Fi and when the Mac is connected to the phone's Mobile Hotspot. No IP address needs to be retyped when the network changes.
 
 - `mac-receiver/` — a Swift Package Manager menu bar app for macOS 13 or newer. It listens on port 8765, saves the JPEG, copies it to the clipboard, and shows a draggable thumbnail.
 - `android-shutter/` — a single-activity Kotlin Android app (minSdk 26). It finds the Mac with Bonjour, captures with CameraX, and uploads with OkHttp.
+
+## Downloads
+
+Ready-to-use packages are on the GitHub Releases page (the repo is public):
+
+- Mac: https://github.com/zaidkhan005/snapbridge/releases/tag/mac-latest — download `SnapBridge-macOS.zip`, unzip it, and open `SnapBridge.app`.
+- Android: https://github.com/zaidkhan005/snapbridge/releases/tag/android-latest — download `SnapBridge-Shutter.apk` and open it on the phone.
+
+The Mac app is ad-hoc signed and not notarized. If macOS blocks the first start, open System Settings > Privacy & Security and click Open Anyway.
 
 ## How it works
 
 1. The Mac app listens on `0.0.0.0:8765` and advertises `_snapbridge._tcp` as `SnapBridgeMac` with Bonjour.
 2. The Android app browses for `_snapbridge._tcp` with `NsdManager` on every resume. It resolves the Mac's current IP address and port, fills the `IP:Port` field, and turns the status pill green (`Connected: SnapBridgeMac`).
-3. Tapping the shutter takes a photo in memory. The app applies CameraX's rotation value, scales the width down to 1600 px if needed, compresses it to 85% JPEG, and posts it to `http://<mac-ip>:<port>/upload` with a 3-second timeout.
+3. Tapping the shutter takes a photo in memory. The app applies CameraX's rotation value, scales the width down to 1600 px if needed, compresses to 85% JPEG, and posts it to `http://<mac-ip>:<port>/upload` with a 3-second timeout.
 4. The Mac app writes the bytes to `/tmp/snap_latest.jpg`, writes both the `NSImage` and the file URL to the general pasteboard, and shows the floating thumbnail.
 
 ## 1. Build and run `mac-receiver`
@@ -24,11 +33,9 @@ cd mac-receiver
 open SnapBridge.app
 ```
 
-The script builds the release binary and packs it as `mac-receiver/SnapBridge.app`. After that, double-click `SnapBridge.app` in Finder to start the receiver. To stop it, choose `Quit` from the camera icon in the menu bar. Run the script again after you change the code; it replaces the app.
+The script builds the release binary and packs it as `mac-receiver/SnapBridge.app`. Run it again after changing the code; it replaces the app. If the script does not run, start it with `bash package-app.sh`.
 
-The app has only an ad-hoc signature. It is not notarized by Apple. If macOS blocks the first start, open **System Settings > Privacy & Security** and click **Open Anyway**, or run `open SnapBridge.app`.
-
-If the script does not run, start it with `bash package-app.sh`.
+The app has only an ad-hoc signature. It is not notarized by Apple. If macOS blocks the first start, open System Settings > Privacy & Security and click Open Anyway, or run `open SnapBridge.app`.
 
 ### Option B: build and run from Terminal
 
@@ -44,23 +51,34 @@ To start the already-built binary without rebuilding:
 ./.build/release/SnapBridgeMac
 ```
 
-On the first run, allow Local Network access if macOS asks. If the macOS firewall asks, allow incoming connections.
+On the first run, allow Local Network access if macOS asks. Allow incoming connections in the firewall.
+
+### Mac app window
+
+The app opens a main window at launch. It shows:
+
+- Receiver status ("Receiver is on", port, Mac address).
+- Local Network Access status (allowed, denied, or unknown), with a button that opens System Settings and a Check again button.
+- An "Open SnapBridge at login" toggle. It uses `SMAppService` and may show a note when macOS needs approval.
+
+### Mac menu bar
 
 The camera icon in the menu bar contains:
 
-- `Mac IP (en0): <ip>:8765` — the current IPv4 address for manual fallback.
+- `Open SnapBridge` (Cmd+O) — opens the main window.
+- `Edit Last Photo` (Cmd+E) — opens the photo editor for `/tmp/snap_latest.jpg`.
+- `Mac IP (en0): <ip>:8765` — the current IPv4 address, refreshed every 3 seconds and when the menu opens.
 - `Test Thumbnail` — shows the floating thumbnail with a sample image.
-- `Quit` — stops the receiver.
-
-When you tap the icon, the IP line refreshes.
+- `Quit`.
 
 ### What a received photo does
 
 - Saved to `/tmp/snap_latest.jpg`.
-- Copied to the clipboard as an image plus a file URL. Press `Cmd+V` in a browser or chat app to paste the image.
+- Copied to the clipboard as an image plus a file URL. Press Cmd+V in a browser or chat app to paste the image.
 - Shown in a 220x160 floating panel in the bottom-right corner of the main screen, 20 px from the edges.
-- The panel closes after 15 seconds. Hovering over it pauses the timer. The `X` in the top-left closes it immediately.
+- The panel closes after 15 seconds. Hovering over it pauses the timer. The X in the top-left closes it at once.
 - Drag the thumbnail into Chrome, Safari, or Claude Desktop to attach the JPEG file.
+- Click the thumbnail to open the photo editor. Drag on the photo to mark a rectangular part. The card at the bottom shows the cut-out picture and its size. Hold and drag that card into your chat; the app also copies the new picture to the clipboard and closes the editor when the drag ends.
 
 ### Optional local test
 
@@ -112,12 +130,18 @@ You can also build and install in one step:
 
 ## Using the phone app
 
-1. Connect the phone and the Mac to the same Wi-Fi network, **or** turn on the phone's Mobile Hotspot and connect the Mac to that hotspot.
+1. Connect the phone and the Mac to the same Wi-Fi network, **or** turn on the phone's Mobile Hotspot and join it from the Mac.
 2. Start the Mac receiver.
-3. Open **SnapBridge Shutter** and allow camera access.
+3. Open SnapBridge Shutter and allow camera access.
 4. Wait for the top pill to turn green: `Connected: SnapBridgeMac`.
 5. Tap the large shutter button. A white flash confirms the capture. The indicator above the shutter shows `✓ Sent to Mac clipboard` on success, or a red error message on failure.
 6. Tap the preview to focus before taking a photo.
+
+### Camera switch and zoom
+
+- The `Flip` button to the left of the shutter moves to the next camera on the phone: Back, then other back cameras, then Front. A message shows the camera name. The button is dim when the phone has only one camera.
+- The row above the shutter has a slider, `-` and `+` buttons, and a zoom label such as `1.5×`. The slider runs from 1.0x to the phone's maximum zoom. The row is dim when the camera has no zoom.
+- The captured photo uses the selected camera and zoom.
 
 ### Manual fallback
 
@@ -125,14 +149,14 @@ If discovery is blocked on the network, the app keeps an editable `IP:Port` fiel
 
 1. Read the Mac's address and port from the menu bar, for example `192.168.43.27:8765`.
 2. Type it into the field, or edit the auto-filled value.
-3. Tap **Use** or press the keyboard's Done key.
+3. Tap `Use` or press the keyboard's Done key.
 
-The value is saved in `SharedPreferences` and is reused after the app restarts. A valid edit also selects manual mode immediately. The status pill shows `Manual: <ip>:<port>`. On the next resume, automatic discovery runs again and replaces the manual value when it finds the Mac. If discovery finds nothing, the saved manual value is used as a fallback.
+The value is saved in `SharedPreferences` and reused after the app restarts. A valid edit selects manual mode at once. On the next resume, automatic discovery runs again and replaces the manual value when it finds the Mac. If discovery finds nothing, the saved manual value is used as a fallback.
 
 ## Network notes and troubleshooting
 
-- **Hotspot mode:** Start the Android hotspot first, then join it from the Mac. The Mac receiver listens on all interfaces, so the phone finds it on the hotspot network. When the hotspot gives the Mac a new address, the next discovery fills the new address automatically.
-- **Status stays on "Searching":** Make sure both devices are on the same network and that client isolation is off on the Wi-Fi router. Check that the Mac's Local Network permission is allowed in System Settings, and allow incoming connections in the firewall. Then use the manual `IP:Port` fallback.
-- **Wi-Fi and hotspot together:** Android can discover the Mac over either interface. If both are active, the app uses the first `SnapBridgeMac` service that resolves.
-- **`POST /upload` responds 404 or 405:** Use `POST` and the exact path `/upload`.
-- **Security:** This bridge has no pairing or authentication. Anyone on the same local network can post an image to port 8765. Use it only on trusted networks.
+- Hotspot mode: start the Android hotspot first, then join it from the Mac. The Mac receiver listens on all interfaces, so the phone finds it on the hotspot network. When the hotspot gives the Mac a new address, the next discovery fills the new address automatically.
+- Status stays on "Searching": make sure both devices are on the same network and that client isolation is off on the Wi-Fi router. Check that the Mac's Local Network permission is allowed in System Settings, and allow incoming connections in the firewall. Then use the manual `IP:Port` fallback.
+- Wi-Fi and hotspot at the same time: Android can discover the Mac over either interface. If both are active, the app uses the first `SnapBridgeMac` service that resolves.
+- `POST /upload` returns 404 or 405: use `POST` and the exact path `/upload`.
+- Security: this bridge has no pairing or authentication. Anyone on the same local network can post an image to port 8765. Use it only on trusted networks.
