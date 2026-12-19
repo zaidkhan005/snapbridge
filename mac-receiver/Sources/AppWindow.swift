@@ -9,13 +9,14 @@ struct AppWindowView: View {
         VStack(alignment: .leading, spacing: 14) {
             header
             statusCard
+            deviceCard
             permissionCard
             startupCard
             Spacer(minLength: 0)
             footer
         }
         .padding(22)
-        .frame(width: 430, height: 620, alignment: .topLeading)
+        .frame(width: 430, height: 720, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
@@ -73,6 +74,60 @@ struct AppWindowView: View {
             }
             Text("Open SnapBridge Shutter on your phone. It finds this Mac on Wi-Fi or on your phone's hotspot.")
                 .font(.system(size: 12))
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var deviceCard: some View {
+        card("YOUR DEVICES") {
+            HStack(spacing: 8) {
+                Image(systemName: "iphone")
+                    .foregroundColor(.accentColor)
+                if let name = model.selectedPhoneName {
+                    Text("Your phone: \(name)")
+                        .font(.system(size: 13, weight: .semibold))
+                } else {
+                    Text("No phone selected yet")
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                if model.selectedPhoneId != nil {
+                    Button("Clear") {
+                        model.selectPhone(id: nil)
+                    }
+                    .controlSize(.small)
+                }
+            }
+            Text("This Mac: \(model.macName)")
+                .font(.system(size: 12))
+                .foregroundColor(.secondary)
+
+            if model.phones.isEmpty {
+                Text("Open SnapBridge Shutter on your phone and choose this Mac there. The phone shows up here by itself.")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ForEach(model.phones.prefix(4)) { phone in
+                    Button {
+                        model.selectPhone(id: phone.id)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: phone.id == model.selectedPhoneId ? "checkmark.circle.fill" : "circle")
+                                .foregroundColor(phone.id == model.selectedPhoneId ? .accentColor : .secondary)
+                            Text(phone.name)
+                                .font(.system(size: 12))
+                            Spacer()
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Text("The choice is saved and shared with the phone app. Photos from any phone still arrive.")
+                .font(.system(size: 11))
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -209,7 +264,7 @@ final class SnapBridgeWindowController: NSWindowController {
         window.title = "SnapBridge"
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.isReleasedWhenClosed = false
-        window.setContentSize(NSSize(width: 430, height: 620))
+        window.setContentSize(NSSize(width: 430, height: 720))
         window.center()
         super.init(window: window)
     }

@@ -12,12 +12,25 @@ enum LocalNetworkPermission: Equatable {
     case unknown
 }
 
+/// One phone shown in the window's device list.
+struct PhoneOption: Identifiable, Equatable {
+    let id: String
+    let name: String
+}
+
 /// Shared state between the receiver and the main window.
 final class AppModel: ObservableObject {
     @Published var addressText: String = "Checking..."
     @Published var permission: LocalNetworkPermission = .checking
     @Published var launchAtLogin: Bool = false
     @Published var launchAtLoginNote: String?
+    @Published var macName: String = DeviceStore.macName
+    @Published var phones: [PhoneOption] = DeviceStore.knownPhones.map { PhoneOption(id: $0.id, name: $0.name) }
+    @Published var selectedPhoneId: String? = DeviceStore.selectedPhoneId
+
+    var selectedPhoneName: String? {
+        phones.first { $0.id == selectedPhoneId }?.name
+    }
 
     private var browser: NWBrowser?
     private let browserQueue = DispatchQueue(label: "com.snapbridge.permission")
@@ -109,6 +122,36 @@ final class AppModel: ObservableObject {
             }
             self.permission = result
         }
+    }
+
+    // MARK: - Devices
+
+    /// Remembers a phone that sent a photo. If no phone is chosen yet, this
+    /// phone becomes the chosen one.
+    func rememberPhone(_ phone: PhoneIdentity, selectIfNone: Bool) {
+        guard phone.isValid else { return }
+        let list = DeviceStore.rememberPhone(phone)
+        phones = list.map { PhoneOption(id: $0.id, name: $0.name) }
+        if selectedPhoneId == nil && selectIfNone {
+            DeviceStore.saveSelectedPhoneId(phone.id)
+            selectedPhoneId = phone.id
+        }
+    }
+
+    /// Chooses a phone and saves it. Also used when the phone selects this Mac
+    /// on its own screen, so the choice is shared between both apps.
+    func selectPhone(_ phone: PhoneIdentity) {
+        guard phone.isValid else { return }
+        let list = DeviceStore.rememberPhone(phone)
+        phones = list.map { PhoneOption(id: $0.id, name: $0.name) }
+        DeviceStore.saveSelectedPhoneId(phone.id)
+        selectedPhoneId = phone.id
+    }
+
+    /// Chooses a phone by id from the window, or clears the choice with nil.
+    func selectPhone(id: String?) {
+        DeviceStore.saveSelectedPhoneId(id)
+        selectedPhoneId = id
     }
 
     // MARK: - Open at login

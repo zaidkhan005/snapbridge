@@ -8,8 +8,14 @@ import Network
 private final class HTTPConnection {
     private let connection: NWConnection
     private let queue: DispatchQueue
-    private let onJPEG: (Data) -> Bool
+    private let onJPEG: (Data, PhoneIdentity) -> Bool
+    private let onSelect: (PhoneIdentity) -> Bool
     private let onFinish: () -> Void
+
+    private enum Route {
+        case upload
+        case select
+    }
 
     private var buffer = Data()
     private var headerEndOffset: Int?
@@ -17,16 +23,20 @@ private final class HTTPConnection {
     private var expectsContinue = false
     private var sentContinue = false
     private var finished = false
+    private var route: Route = .upload
+    private var phone = PhoneIdentity(id: "", name: "")
 
     init(
         connection: NWConnection,
         queue: DispatchQueue,
-        onJPEG: @escaping (Data) -> Bool,
+        onJPEG: @escaping (Data, PhoneIdentity) -> Bool,
+        onSelect: @escaping (PhoneIdentity) -> Bool,
         onFinish: @escaping () -> Void
     ) {
         self.connection = connection
         self.queue = queue
         self.onJPEG = onJPEG
+        self.onSelect = onSelect
         self.onFinish = onFinish
     }
 
@@ -112,10 +122,19 @@ private final class HTTPConnection {
             let bodyEnd = buffer.index(bodyStart, offsetBy: contentLength)
             let body = buffer.subdata(in: bodyStart..<bodyEnd)
 
-            if onJPEG(body) {
-                sendResponse(status: "200 OK", contentType: "text/plain", body: Data("OK".utf8))
-            } else {
-                sendResponse(status: "400 Bad Request", contentType: "text/plain", body: Data("Invalid JPEG".utf8))
+            switch route {
+            case .select:
+                if onSelect(phone) {
+                    sendResponse(status: "200 OK", contentType: "text/plain", body: Data("OK".utf8))
+                } else {
+                    sendResponse(status: "400 Bad Request", contentType: "text/plain", body: Data("Missing device id".utf8))
+                }
+            case .upload:
+                if onJPEG(body, phone) {
+                    sendResponse(status: "200 OK", contentType: "text/plain", body: Data("OK".utf8))
+                } else {
+                    sendResponse(status: "400 Bad Request", contentType: "text/plain", body: Data("Invalid JPEG".utf8))
+                }
             }
             return
         }
@@ -143,17 +162,22 @@ private final class HTTPConnection {
             sendResponse(status: "405 Method Not Allowed", extraHeaders: ["Allow": "POST"])
             return false
         }
-        guard path == "/upload" else {
-            sendResponse(status: "404 Not Found")
-            return false
-        }
-
         var headers: [String: String] = [:]
         for line in lines.dropFirst() {
             guard let colon = line.firstIndex(of: ":") else { continue }
             let name = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
             let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
             headers[name] = value
+        }
+
+        switch path {
+        case "/upload":
+            route = .upload
+        case "/select":
+            route = .select
+        default:
+            sendResponse(status: "404 Not Found")
+            return false
         }
 
         guard let lengthText = headers["content-length"], let length = Int(lengthText), length >= 0 else {
@@ -164,11 +188,19 @@ private final class HTTPConnection {
             sendResponse(status: "413 Payload Too Large", contentType: "text/plain", body: Data("Image is too large".utf8))
             return false
         }
-        if let contentType = headers["content-type"],
+        if route == .upload,
+           let contentType = headers["content-type"],
            !contentType.lowercased().hasPrefix("image/jpeg") {
             sendResponse(status: "415 Unsupported Media Type", contentType: "text/plain", body: Data("Use image/jpeg".utf8))
             return false
         }
+
+        let rawName = headers["x-snapbridge-device-name"] ?? ""
+        let decodedName = rawName.removingPercentEncoding ?? rawName
+        phone = PhoneIdentity(
+            id: (headers["x-snapbridge-device-id"] ?? "").trimmingCharacters(in: .whitespaces),
+            name: decodedName.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
 
         contentLength = length
         expectsContinue = headers["expect"]?.lowercased() == "100-continue"
@@ -224,12 +256,17 @@ private final class HTTPConnection {
 /// Listens on 0.0.0.0:8765 and advertises `_snapbridge._tcp` with Bonjour.
 final class HTTPServer {
     private let queue = DispatchQueue(label: "com.snapbridge.server", qos: .userInitiated)
-    private let onJPEG: (Data) -> Bool
+    private let onJPEG: (Data, PhoneIdentity) -> Bool
+    private let onSelect: (PhoneIdentity) -> Bool
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: HTTPConnection] = [:]
 
-    init(onJPEG: @escaping (Data) -> Bool) {
+    init(
+        onJPEG: @escaping (Data, PhoneIdentity) -> Bool,
+        onSelect: @escaping (PhoneIdentity) -> Bool
+    ) {
         self.onJPEG = onJPEG
+        self.onSelect = onSelect
     }
 
     func start() {
@@ -254,14 +291,21 @@ final class HTTPServer {
 
         do {
             let newListener = try NWListener(using: parameters, on: port)
-            newListener.service = NWListener.Service(name: bonjourServiceName, type: bonjourServiceType)
+            let rawName = DeviceStore.macName
+            let serviceName = rawName.count > 48 ? String(rawName.prefix(48)) : rawName
+            newListener.service = NWListener.Service(
+                name: serviceName,
+                type: bonjourServiceType,
+                domain: nil,
+                txtRecord: DeviceStore.bonjourTXTRecord
+            )
 
             newListener.stateUpdateHandler = { [weak self, weak newListener] state in
                 guard let self, let newListener, self.listener === newListener else { return }
 
                 switch state {
                 case .ready:
-                    NSLog("SnapBridge: listening on 0.0.0.0:\(serverPort) as \(bonjourServiceName)")
+                    NSLog("SnapBridge: listening on 0.0.0.0:\(serverPort) as \(serviceName)")
                 case .failed(let error):
                     NSLog("SnapBridge: listener failed: %@", String(describing: error))
                     newListener.stateUpdateHandler = nil
@@ -288,7 +332,8 @@ final class HTTPServer {
                 let handler = HTTPConnection(
                     connection: connection,
                     queue: self.queue,
-                    onJPEG: self.onJPEG
+                    onJPEG: self.onJPEG,
+                    onSelect: self.onSelect
                 ) { [weak self] in
                     self?.connections.removeValue(forKey: id)
                 }
@@ -319,3 +364,4 @@ final class HTTPServer {
         }
     }
 }
+

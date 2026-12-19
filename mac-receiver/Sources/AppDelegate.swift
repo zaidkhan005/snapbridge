@@ -21,9 +21,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.openEditor(image: image)
         }
 
-        server = HTTPServer { [weak self] jpeg in
-            self?.acceptIncomingJPEG(jpeg) ?? false
-        }
+        server = HTTPServer(
+            onJPEG: { [weak self] jpeg, phone in
+                self?.acceptIncomingJPEG(jpeg, from: phone) ?? false
+            },
+            onSelect: { [weak self] phone in
+                self?.acceptPhoneSelection(phone) ?? false
+            }
+        )
         server?.start()
 
         refreshAddress()
@@ -138,8 +143,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return nil
     }
 
+    /// Called on the server queue when a phone selects this Mac. The phone
+    /// also becomes the chosen phone on this Mac, so the user does not select it again.
+    private func acceptPhoneSelection(_ phone: PhoneIdentity) -> Bool {
+        guard phone.isValid else { return false }
+        DispatchQueue.main.async { [weak self] in
+            self?.model.selectPhone(phone)
+        }
+        return true
+    }
+
     /// Called on the server queue. Saves the JPEG, then updates the UI on main.
-    private func acceptIncomingJPEG(_ jpeg: Data) -> Bool {
+    private func acceptIncomingJPEG(_ jpeg: Data, from phone: PhoneIdentity) -> Bool {
         guard jpeg.count >= 3,
               jpeg[jpeg.startIndex] == 0xFF,
               jpeg[jpeg.startIndex + 1] == 0xD8,
@@ -158,6 +173,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self, let image = NSImage(data: jpeg) else {
                 NSLog("SnapBridge: saved JPEG could not be decoded as an image")
                 return
+            }
+
+            if phone.isValid {
+                self.model.rememberPhone(phone, selectIfNone: true)
             }
 
             let pasteboard = NSPasteboard.general
