@@ -16,10 +16,18 @@ The Mac app is ad-hoc signed and not notarized. If macOS blocks the first start,
 
 ## How it works
 
-1. The Mac app listens on `0.0.0.0:8765` and advertises `_snapbridge._tcp` as `SnapBridgeMac` with Bonjour.
-2. The Android app browses for `_snapbridge._tcp` with `NsdManager` on every resume. It resolves the Mac's current IP address and port, fills the `IP:Port` field, and turns the status pill green (`Connected: SnapBridgeMac`).
-3. Tapping the shutter takes a photo in memory. The app applies CameraX's rotation value, scales the width down to 1600 px if needed, compresses to 85% JPEG, and posts it to `http://<mac-ip>:<port>/upload` with a 3-second timeout.
+1. The Mac app listens on `0.0.0.0:8765` and advertises `_snapbridge._tcp` with Bonjour. The service name is the Mac's computer name. A Bonjour TXT record carries `id` (a stable id for this Mac) and `name`.
+2. The Android app browses for `_snapbridge._tcp` with `NsdManager` on every resume. It resolves each Mac's current IP address and port, fills the `IP:Port` field, and turns the status pill green (`Connected: <Mac name>`).
+3. Tapping the shutter takes a photo in memory. The app applies CameraX's rotation value, scales the width down to 1600 px if needed, compresses to 85% JPEG, and posts it to `http://<mac-ip>:<port>/upload` with a 3-second timeout. Each request carries `X-SnapBridge-Device-Id` and `X-SnapBridge-Device-Name` headers.
 4. The Mac app writes the bytes to `/tmp/snap_latest.jpg`, writes both the `NSImage` and the file URL to the general pasteboard, and shows the floating thumbnail.
+
+## Device selection (several Macs or phones on one network)
+
+When more than one device runs SnapBridge on the same network, each app remembers which device is yours.
+
+- **On the phone:** the `Devices` button next to the status pill opens a list of the Macs it finds, for example `Zaid's MacBook Pro (192.168.1.5:8765)`. The first time several Macs are found, the list opens by itself. Your choice is saved in `SharedPreferences` and reused after the app restarts. With only one Mac on the network, the app connects to it as before.
+- **Shared choice:** when you choose a Mac on the phone, the phone sends `POST /select` with its own id and name to that Mac. The Mac saves your phone as its chosen phone at once, so you do not need to choose it again in the Mac app window.
+- **On the Mac:** the `YOUR DEVICES` card in the main window shows `Your phone: <name>`, the Mac's own name (`This Mac: ...`), and a list of phones that have sent a photo or selected this Mac. You can pick another phone there or click `Clear`. The choice is saved in UserDefaults and survives restarts. Photos from any phone still arrive; the choice is only for convenience.
 
 ## 1. Build and run `mac-receiver`
 
@@ -58,6 +66,7 @@ On the first run, allow Local Network access if macOS asks. Allow incoming conne
 The app opens a main window at launch. It shows:
 
 - Receiver status ("Receiver is on", port, Mac address).
+- Your devices (chosen phone and known phones, see above).
 - Local Network Access status (allowed, denied, or unknown), with a button that opens System Settings and a Check again button.
 - An "Open SnapBridge at login" toggle. It uses `SMAppService` and may show a note when macOS needs approval.
 
@@ -90,8 +99,20 @@ With the Mac app running, this command sends a JPEG without using the phone:
 ```bash
 curl -v -X POST \
   -H "Content-Type: image/jpeg" \
+  -H "X-SnapBridge-Device-Id: testphone" \
+  -H "X-SnapBridge-Device-Name: Test%20Phone" \
   --data-binary @/path/to/photo.jpg \
   http://127.0.0.1:8765/upload
+```
+
+To select this Mac from a test phone:
+
+```bash
+curl -v -X POST \
+  -H "X-SnapBridge-Device-Id: testphone" \
+  -H "X-SnapBridge-Device-Name: Test%20Phone" \
+  -H "Content-Length: 0" \
+  http://127.0.0.1:8765/select
 ```
 
 The server also accepts clients that send `Expect: 100-continue`. The body size limit is 25 MB.
@@ -131,12 +152,12 @@ You can also build and install in one step:
 ./gradlew installDebug
 ```
 
-## Using the phone app
+## Using the phone app (version 1.2)
 
 1. Connect the phone and the Mac to the same Wi-Fi network, **or** turn on the phone's Mobile Hotspot and join it from the Mac.
 2. Start the Mac receiver.
 3. Open SnapBridge Shutter and allow camera access.
-4. Wait for the top pill to turn green: `Connected: SnapBridgeMac`.
+4. Wait for the top pill to turn green: `Connected: <Mac name>`. If several Macs are on the network, tap `Devices` (or the pill) and pick your Mac. The app remembers your choice.
 5. Tap the large shutter button. A white flash confirms the capture. The indicator above the shutter shows `✓ Sent to Mac clipboard` on success, or a red error message on failure.
 6. Tap the preview to focus before taking a photo.
 
@@ -160,6 +181,7 @@ The value is saved in `SharedPreferences` and reused after the app restarts. A v
 
 - Hotspot mode: start the Android hotspot first, then join it from the Mac. The Mac receiver listens on all interfaces, so the phone finds it on the hotspot network. When the hotspot gives the Mac a new address, the next discovery fills the new address automatically.
 - Status stays on "Searching": make sure both devices are on the same network and that client isolation is off on the Wi-Fi router. Check that the Mac's Local Network permission is allowed in System Settings, and allow incoming connections in the firewall. Then use the manual `IP:Port` fallback.
-- Wi-Fi and hotspot at the same time: Android can discover the Mac over either interface. If both are active, the app uses the first `SnapBridgeMac` service that resolves.
+- Several Macs on one network: the phone lists all of them under `Devices`. The list marks the chosen Mac with a check mark. If your saved Mac is not on the network now, the app asks you to choose again.
 - `POST /upload` returns 404 or 405: use `POST` and the exact path `/upload`.
+- `POST /select` returns 400: send the `X-SnapBridge-Device-Id` header.
 - Security: this bridge has no pairing or authentication. Anyone on the same local network can post an image to port 8765. Use it only on trusted networks.
