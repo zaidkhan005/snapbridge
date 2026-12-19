@@ -13,6 +13,21 @@
     <string name="manual_endpoint_hint">Mac IP:Port (port 8765)</string>
     <string name="use_manual">Use</string>
     <string name="shutter_description">Capture and send photo</string>
+    <string name="switch_camera">Flip</string>
+    <string name="switch_camera_description">Switch camera</string>
+    <string name="zoom_out">Zoom out</string>
+    <string name="zoom_in">Zoom in</string>
+    <string name="zoom_slider">Zoom</string>
+    <string name="zoom_default">1.0×</string>
+    <string name="zoom_label">%1$.1f×</string>
+    <string name="camera_back">Back</string>
+    <string name="camera_back_n">Back %1$d</string>
+    <string name="camera_front">Front</string>
+    <string name="camera_front_n">Front %1$d</string>
+    <string name="camera_other">External</string>
+    <string name="camera_other_n">External %1$d</string>
+    <string name="camera_switched">Camera: %1$s</string>
+    <string name="camera_only_one">This phone has only one camera</string>
 
     <string name="permission_title">Camera access</string>
     <string name="permission_message">SnapBridge needs the camera to take photos for your Mac.</string>
