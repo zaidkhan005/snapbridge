@@ -1,0 +1,293 @@
+diff --git a/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivity.kt b/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivity.kt
+index d5593dd..c83b48d 100644
+--- a/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivity.kt
++++ b/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivity.kt
+@@ -19,6 +19,8 @@ import android.net.nsd.NsdServiceInfo
+ import android.net.wifi.WifiManager
+ import android.os.Build
+ import android.os.Bundle
++import android.os.Handler
++import android.os.Looper
+ import android.provider.Settings
+ import android.text.Editable
+ import android.text.TextWatcher
+@@ -31,6 +33,7 @@ import android.view.inputmethod.EditorInfo
+ import android.view.inputmethod.InputMethodManager
+ import android.widget.Button
+ import android.widget.EditText
++import android.widget.ProgressBar
+ import android.widget.SeekBar
+ import android.widget.TextView
+ import androidx.activity.ComponentActivity
+@@ -85,6 +88,7 @@ class MainActivity : ComponentActivity() {
+         const val PREF_SELECTED_MAC_ID = "selected_mac_id"
+         const val PREF_SELECTED_MAC_NAME = "selected_mac_name"
+         const val PREF_PHONE_ID = "phone_device_id"
++        const val PREF_REQUIRED_BUILD = "required_update_build"
+         const val MAX_UPLOAD_WIDTH = 1600
+         const val JPEG_QUALITY = 85
+         const val UPLOAD_TIMEOUT_SECONDS = 3L
+@@ -117,6 +121,23 @@ class MainActivity : ComponentActivity() {
+     private lateinit var switchCameraButton: Button
+     private lateinit var chooseDeviceButton: Button
+ 
++    // Updates
++    private lateinit var updateOverlay: View
++    private lateinit var updateMessage: TextView
++    private lateinit var updateProgress: ProgressBar
++    private lateinit var updateButton: Button
++    private lateinit var updateError: TextView
++    private lateinit var updater: AppUpdater
++    private val updateHandler = Handler(Looper.getMainLooper())
++    private val updateTick = object : Runnable {
++        override fun run() {
++            updater.check()
++            updateHandler.postDelayed(this, AppUpdater.CHECK_INTERVAL_MS)
++        }
++    }
++    private enum class UpdateStage { NONE, READY, DOWNLOADING, NEEDS_PERMISSION, INSTALLING, FAILED }
++    private var updateStage = UpdateStage.NONE
++
+     // Storage and discovery
+     private lateinit var sharedPrefs: SharedPreferences
+     private lateinit var nsdManager: NsdManager
+@@ -218,23 +239,35 @@ class MainActivity : ComponentActivity() {
+         setupManualInput()
+         setupControls()
+         setupFocus()
++        setupUpdateOverlay()
+         updatePill()
+ 
+-        if (hasCameraPermission()) {
+-            permissionPanel.visibility = View.GONE
+-            startCameraIfNeeded()
+-        } else {
+-            updatePermissionPanel()
+-            // Ask automatically only on the very first launch. Later launches
+-            // show the panel so a permanent denial does not loop the dialog.
+-            if (!permissionAsked) {
+-                askForCameraPermission()
++        // An outdated app does not start the camera. Only the update prompt shows.
++        if (!updater.updateRequired) {
++            if (hasCameraPermission()) {
++                permissionPanel.visibility = View.GONE
++                startCameraIfNeeded()
++            } else {
++                updatePermissionPanel()
++                // Ask automatically only on the very first launch. Later launches
++                // show the panel so a permanent denial does not loop the dialog.
++                if (!permissionAsked) {
++                    askForCameraPermission()
++                }
+             }
+         }
+     }
+ 
+     override fun onResume() {
+         super.onResume()
++        onReturnedToApp()
++        if (updater.updateRequired) {
++            if (updateStage == UpdateStage.NONE) {
++                showUpdateOverlay()
++            }
++            startUpdateChecks()
++            return
++        }
+         if (hasCameraPermission()) {
+             permissionPanel.visibility = View.GONE
+             startCameraIfNeeded()
+@@ -242,19 +275,32 @@ class MainActivity : ComponentActivity() {
+             updatePermissionPanel()
+         }
+         startDiscovery()
++        startUpdateChecks()
+     }
+ 
+     override fun onPause() {
+         stopDiscovery()
++        stopUpdateChecks()
+         super.onPause()
+     }
+ 
+     override fun onDestroy() {
++        stopUpdateChecks()
++        updater.release()
+         resultIndicator.removeCallbacks(hideIndicatorRunnable)
+         imageExecutor.shutdownNow()
+         super.onDestroy()
+     }
+ 
++    /** Continues the update when the user comes back from the permission screen. */
++    private fun onReturnedToApp() {
++        if (updateStage != UpdateStage.NEEDS_PERMISSION) return
++        if (!updater.updateRequired || !updater.hasPendingPackage()) return
++        if (packageManager.canRequestPackageInstalls()) {
++            updater.installPending()
++        }
++    }
++
+     private fun bindViews() {
+         previewView = findViewById(R.id.previewView)
+         flashView = findViewById(R.id.flashView)
+@@ -794,6 +840,7 @@ class MainActivity : ComponentActivity() {
+     }
+ 
+     private fun onShutterPressed() {
++        if (updater.updateRequired) return
+         if (isSending) return
+ 
+         val target = activeTarget()
+@@ -1321,4 +1368,153 @@ class MainActivity : ComponentActivity() {
+             Log.w(TAG, "Could not show device chooser", e)
+         }
+     }
++
++    // ---------------------------------------------------------------------
++    // Updates: check the android-latest release and install new packages
++    // ---------------------------------------------------------------------
++
++    private fun setupUpdateOverlay() {
++        updateOverlay = findViewById(R.id.updateOverlay)
++        updateMessage = findViewById(R.id.updateMessage)
++        updateProgress = findViewById(R.id.updateProgress)
++        updateButton = findViewById(R.id.updateButton)
++        updateError = findViewById(R.id.updateError)
++        updateButton.setOnClickListener {
++            if (updater.hasPendingPackage()) {
++                updater.installPending()
++            } else {
++                applyUpdateStage(UpdateStage.DOWNLOADING)
++                updateProgress.isIndeterminate = true
++                updater.downloadUpdate()
++            }
++        }
++
++        updater = AppUpdater(this, getString(R.string.build_id), object : AppUpdater.Listener {
++            override fun onRemoteBuild(remoteBuildId: String) {
++                if (isFinishing || isDestroyed) return
++                sharedPrefs.edit().putString(PREF_REQUIRED_BUILD, remoteBuildId).apply()
++                if (updateStage == UpdateStage.NONE) {
++                    showUpdateOverlay()
++                }
++            }
++
++            override fun onUpToDate() {
++                if (isFinishing || isDestroyed) return
++                sharedPrefs.edit().remove(PREF_REQUIRED_BUILD).apply()
++                if (updateStage != UpdateStage.NONE) {
++                    hideUpdateOverlay()
++                }
++            }
++
++            override fun onDownloadProgress(percent: Int?) {
++                if (isFinishing || isDestroyed) return
++                if (updateStage != UpdateStage.DOWNLOADING) return
++                if (percent == null) {
++                    updateProgress.isIndeterminate = true
++                } else {
++                    updateProgress.isIndeterminate = false
++                    updateProgress.progress = percent
++                }
++            }
++
++            override fun onInstallPermissionNeeded() {
++                if (isFinishing || isDestroyed) return
++                applyUpdateStage(UpdateStage.NEEDS_PERMISSION)
++            }
++
++            override fun onInstalling() {
++                if (isFinishing || isDestroyed) return
++                applyUpdateStage(UpdateStage.INSTALLING)
++            }
++
++            override fun onUpdateFailed(message: String) {
++                if (isFinishing || isDestroyed) return
++                applyUpdateStage(UpdateStage.FAILED)
++                updateError.text = message
++                updateError.visibility = View.VISIBLE
++            }
++        })
++
++        // An earlier run already found a newer package on GitHub. Block right away.
++        val localBuild = getString(R.string.build_id)
++        val savedRequired = sharedPrefs.getString(PREF_REQUIRED_BUILD, null)?.takeIf { it.isNotEmpty() }
++        if (localBuild.isNotEmpty() && localBuild != "dev") {
++            if (savedRequired == localBuild) {
++                sharedPrefs.edit().remove(PREF_REQUIRED_BUILD).apply()
++            } else if (savedRequired != null) {
++                updater.markUpdateRequired()
++                showUpdateOverlay()
++            }
++        }
++    }
++
++    private fun showUpdateOverlay() {
++        stopDiscovery()
++        updateOverlay.visibility = View.VISIBLE
++        applyUpdateStage(UpdateStage.READY)
++    }
++
++    private fun hideUpdateOverlay() {
++        applyUpdateStage(UpdateStage.NONE)
++        if (hasCameraPermission()) {
++            permissionPanel.visibility = View.GONE
++            startCameraIfNeeded()
++        } else {
++            updatePermissionPanel()
++        }
++        startDiscovery()
++    }
++
++    private fun applyUpdateStage(stage: UpdateStage) {
++        updateStage = stage
++        updateOverlay.visibility = View.VISIBLE
++        updateMessage.text = getString(R.string.update_message)
++        updateError.visibility = View.GONE
++        when (stage) {
++            UpdateStage.NONE -> {
++                updateOverlay.visibility = View.GONE
++            }
++
++            UpdateStage.READY -> {
++                updateProgress.visibility = View.GONE
++                updateButton.text = getString(R.string.update_now)
++                updateButton.isEnabled = true
++            }
++
++            UpdateStage.DOWNLOADING -> {
++                updateProgress.visibility = View.VISIBLE
++                updateButton.text = getString(R.string.update_downloading)
++                updateButton.isEnabled = false
++            }
++
++            UpdateStage.NEEDS_PERMISSION -> {
++                updateMessage.text = getString(R.string.update_allow_install_message)
++                updateProgress.visibility = View.GONE
++                updateButton.text = getString(R.string.update_install)
++                updateButton.isEnabled = true
++            }
++
++            UpdateStage.INSTALLING -> {
++                updateMessage.text = getString(R.string.update_waiting_install_message)
++                updateProgress.visibility = View.GONE
++                updateButton.text = getString(R.string.update_install)
++                updateButton.isEnabled = true
++            }
++
++            UpdateStage.FAILED -> {
++                updateProgress.visibility = View.GONE
++                updateButton.text = getString(R.string.update_try_again)
++                updateButton.isEnabled = true
++            }
++        }
++    }
++
++    private fun startUpdateChecks() {
++        updateHandler.removeCallbacks(updateTick)
++        updateHandler.post(updateTick)
++    }
++
++    private fun stopUpdateChecks() {
++        updateHandler.removeCallbacks(updateTick)
++    }
+ }
