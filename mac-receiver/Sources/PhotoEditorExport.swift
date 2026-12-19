@@ -160,7 +160,7 @@ struct DragTile: NSViewRepresentable {
     }
 }
 
-private final class DragSourceView: NSView, NSDraggingSource {
+final class DragSourceView: NSView, NSDraggingSource {
     var previewImage: NSImage?
     var fileURL = URL(fileURLWithPath: "/tmp/snap_cropped.jpg")
     var onCopy: (() -> Void)?
