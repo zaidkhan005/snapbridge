@@ -15,19 +15,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Apply source patch and push if needed
-        run: |
-          set -euo pipefail
-          PATCH=".github/patches/android-camera-zoom.patch"
-          if [ -f "$PATCH" ] && ! git apply --reverse --check "$PATCH" >/dev/null 2>&1; then
-            git apply "$PATCH"
-            git config user.name "zaidkhan005"
-            git config user.email "197888861+zaidkhan005@users.noreply.github.com"
-            git add android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivity.kt
-            git commit -m "Add camera switch and zoom controls to the Android app"
-            git push
-          fi
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -59,5 +46,5 @@ jobs:
           else
             gh release create android-latest SnapBridge-Shutter.apk \
               --title "SnapBridge Shutter for Android" \
-              --notes "Download SnapBridge-Shutter.apk and open it on your Android phone to install. Allow install from this source if Android asks. Version 1.1 adds a camera switch button and zoom controls."
+              --notes "Download SnapBridge-Shutter.apk and open it on your Android phone to install. Allow install from this source if Android asks."
           fi
