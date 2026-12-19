@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - "android-shutter/**"
+      - ".github/workflows/build-android.yml"
 
 permissions:
   contents: write
@@ -15,6 +16,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Apply source patch and push if needed
+        run: |
+          set -euo pipefail
+          CHANGED=0
+          for PATCH in .github/patches/android-*.patch; do
+            [ -f "$PATCH" ] || continue
+            if ! git apply --reverse --check "$PATCH" >/dev/null 2>&1; then
+              git apply "$PATCH"
+              CHANGED=1
+            fi
+          done
+          if [ "$CHANGED" = "1" ]; then
+            git config user.name "zaidkhan005"
+            git config user.email "197888861+zaidkhan005@users.noreply.github.com"
+            git add android-shutter
+            git commit -m "Add update prompt and forced update to the Android app"
+            git push
+          fi
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -24,7 +44,9 @@ jobs:
         working-directory: android-shutter
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug testDebugUnitTest --no-daemon --console=plain
+          ./gradlew assembleDebug testDebugUnitTest --no-daemon --console=plain \
+            -PsnapbridgeBuildId="${GITHUB_SHA}" \
+            -PsnapbridgeVersionCode="${GITHUB_RUN_NUMBER}"
 
       - name: Prepare APK
         run: cp android-shutter/app/build/outputs/apk/debug/app-debug.apk android-shutter/SnapBridge-Shutter.apk
@@ -41,10 +63,14 @@ jobs:
         run: |
           set -euo pipefail
           cd android-shutter
+          printf '%s\n' "${GITHUB_SHA}" > version.txt
+          NOTES="Download SnapBridge-Shutter.apk and open it on your Android phone to install. Allow install from this source if Android asks. SnapBridge Shutter checks the android-latest release for a newer package and shows an update prompt inside the app."
           if gh release view android-latest >/dev/null 2>&1; then
             gh release upload android-latest SnapBridge-Shutter.apk --clobber
+            gh release upload android-latest version.txt --clobber
+            gh release edit android-latest --notes "$NOTES" || true
           else
-            gh release create android-latest SnapBridge-Shutter.apk \
+            gh release create android-latest SnapBridge-Shutter.apk version.txt \
               --title "SnapBridge Shutter for Android" \
-              --notes "Download SnapBridge-Shutter.apk and open it on your Android phone to install. Allow install from this source if Android asks."
+              --notes "$NOTES"
           fi
