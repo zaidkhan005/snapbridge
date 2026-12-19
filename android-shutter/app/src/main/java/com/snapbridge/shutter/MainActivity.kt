@@ -2,6 +2,7 @@ package com.snapbridge.shutter
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -16,6 +17,7 @@ import android.net.Uri
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
@@ -56,7 +58,9 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
+import java.net.URLEncoder
 import java.net.UnknownHostException
+import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -78,6 +82,9 @@ class MainActivity : ComponentActivity() {
         const val PREFS_NAME = "snapbridge_settings"
         const val PREF_MANUAL_ENDPOINT = "manual_endpoint"
         const val PREF_CAMERA_ASKED = "camera_permission_requested"
+        const val PREF_SELECTED_MAC_ID = "selected_mac_id"
+        const val PREF_SELECTED_MAC_NAME = "selected_mac_name"
+        const val PREF_PHONE_ID = "phone_device_id"
         const val MAX_UPLOAD_WIDTH = 1600
         const val JPEG_QUALITY = 85
         const val UPLOAD_TIMEOUT_SECONDS = 3L
@@ -108,6 +115,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var zoomOutButton: Button
     private lateinit var zoomInButton: Button
     private lateinit var switchCameraButton: Button
+    private lateinit var chooseDeviceButton: Button
 
     // Storage and discovery
     private lateinit var sharedPrefs: SharedPreferences
@@ -126,6 +134,19 @@ class MainActivity : ComponentActivity() {
     private var manualEndpoint: Endpoint? = null
     private var usingManual = false
     private var suppressManualWatcher = false
+
+    // Device selection
+    private data class DiscoveredMac(val id: String, val name: String, val endpoint: Endpoint)
+    private val foundMacs = LinkedHashMap<String, DiscoveredMac>()
+    private var savedMacId: String? = null
+    private var activeMacId: String? = null
+    private var chooserShown = false
+    private var lastNotifiedMacId: String? = null
+    private lateinit var phoneId: String
+    private val phoneName: String by lazy {
+        val model = Build.MODEL?.trim().orEmpty()
+        if (model.isEmpty()) "Android phone" else model
+    }
 
     // Camera
     private var imageCapture: ImageCapture? = null
@@ -186,6 +207,11 @@ class MainActivity : ComponentActivity() {
         sharedPrefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         nsdManager = getSystemService(Context.NSD_SERVICE) as NsdManager
         permissionAsked = sharedPrefs.getBoolean(PREF_CAMERA_ASKED, false)
+        phoneId = sharedPrefs.getString(PREF_PHONE_ID, null)?.takeIf { it.isNotEmpty() }
+            ?: UUID.randomUUID().toString().replace("-", "").take(12).also {
+                sharedPrefs.edit().putString(PREF_PHONE_ID, it).apply()
+            }
+        savedMacId = sharedPrefs.getString(PREF_SELECTED_MAC_ID, null)?.takeIf { it.isNotEmpty() }
 
         bindViews()
         setupInsets()
@@ -249,6 +275,7 @@ class MainActivity : ComponentActivity() {
         zoomOutButton = findViewById(R.id.zoomOutButton)
         zoomInButton = findViewById(R.id.zoomInButton)
         switchCameraButton = findViewById(R.id.switchCameraButton)
+        chooseDeviceButton = findViewById(R.id.chooseDeviceButton)
     }
 
     private fun setupInsets() {
@@ -337,6 +364,10 @@ class MainActivity : ComponentActivity() {
         setZoomControlsEnabled(false)
         switchCameraButton.isEnabled = false
         switchCameraButton.alpha = 0.45f
+        chooseDeviceButton.setOnClickListener { showChooserDialog() }
+        chooseDeviceButton.isEnabled = false
+        chooseDeviceButton.alpha = 0.45f
+        statusPill.setOnClickListener { if (foundMacs.isNotEmpty()) showChooserDialog() }
     }
 
     private fun setManualText(endpoint: Endpoint) {
@@ -394,6 +425,11 @@ class MainActivity : ComponentActivity() {
                 getString(R.string.status_connected, connectedName ?: "SnapBridgeMac"),
                 R.color.pill_connected,
                 R.color.dot_light
+            )
+            foundMacs.size > 1 -> setPill(
+                getString(R.string.status_choose_mac, foundMacs.size),
+                R.color.pill_fallback,
+                R.color.dot_searching
             )
             manual != null -> setPill(
                 getString(R.string.status_manual_fallback, manual.display),
@@ -902,6 +938,8 @@ class MainActivity : ComponentActivity() {
         val request = try {
             Request.Builder()
                 .url(target.uploadUrl)
+                .header("X-SnapBridge-Device-Id", phoneId)
+                .header("X-SnapBridge-Device-Name", encodePhoneName())
                 .post(jpeg.toRequestBody(JPEG_MEDIA_TYPE))
                 .build()
         } catch (e: IllegalArgumentException) {
@@ -963,8 +1001,14 @@ class MainActivity : ComponentActivity() {
         isResolving = false
         resolveQueue.clear()
         pendingNames.clear()
+        foundMacs.clear()
+        resolvedEndpoint = null
+        connectedName = null
+        activeMacId = null
+        chooserShown = false
         acquireMulticastLock()
         updatePill()
+        updateChooseDeviceButton()
 
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(regType: String) {
@@ -1134,22 +1178,147 @@ class MainActivity : ComponentActivity() {
         val port = serviceInfo.port
         if (port !in 1..65535) return
 
-        val incomingName: String = serviceInfo.serviceName ?: "SnapBridgeMac"
-        val name = incomingName.ifBlank { "SnapBridgeMac" }
-        val currentName = connectedName
+        val attributes = try {
+            serviceInfo.attributes
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not read service attributes", e)
+            null
+        }
+        val serviceName = serviceInfo.serviceName.orEmpty().trim()
+        val txtId = txtValue(attributes, "id")
+        val txtName = txtValue(attributes, "name")
+        val macId = txtId.ifEmpty { "name:" + serviceName.ifEmpty { "SnapBridgeMac" } }
+        val macName = txtName.ifEmpty { serviceName.ifEmpty { "SnapBridgeMac" } }
 
-        // Keep the first connected Mac. If the same service resolves again,
-        // refresh its address because a hotspot can hand out a new one.
-        if (resolvedEndpoint != null && currentName != null && name != currentName) return
+        foundMacs[macId] = DiscoveredMac(macId, macName, Endpoint(host, port))
+        pickActiveMac()
+    }
 
-        val endpoint = Endpoint(host, port)
-        connectedName = name
-        resolvedEndpoint = endpoint
+    private fun txtValue(attributes: Map<String, ByteArray>?, key: String): String {
+        val bytes = attributes?.get(key) ?: return ""
+        return try {
+            String(bytes, Charsets.UTF_8).trim()
+        } catch (e: Exception) {
+            ""
+        }
+    }
 
-        if (!usingManual) {
-            manualEndpoint = endpoint
-            setManualText(endpoint)
+    private fun pickActiveMac() {
+        if (usingManual) {
+            updatePill()
+            updateChooseDeviceButton()
+            return
+        }
+
+        val saved = savedMacId?.let { foundMacs[it] }
+        when {
+            saved != null -> applyActiveMac(saved)
+            foundMacs.size == 1 -> applyActiveMac(foundMacs.values.first())
+            else -> {
+                resolvedEndpoint = null
+                connectedName = null
+                activeMacId = null
+            }
         }
         updatePill()
+        updateChooseDeviceButton()
+        maybeShowChooser()
+    }
+
+    private fun applyActiveMac(mac: DiscoveredMac) {
+        activeMacId = mac.id
+        resolvedEndpoint = mac.endpoint
+        connectedName = mac.name
+        if (!usingManual) {
+            manualEndpoint = mac.endpoint
+            setManualText(mac.endpoint)
+        }
+        // When this Mac is the saved choice, tell the Mac that this phone picked it.
+        if (savedMacId == mac.id) {
+            notifyMacSelected(mac)
+        }
+    }
+
+    private fun selectMac(mac: DiscoveredMac, byUser: Boolean) {
+        savedMacId = mac.id
+        sharedPrefs.edit()
+            .putString(PREF_SELECTED_MAC_ID, mac.id)
+            .putString(PREF_SELECTED_MAC_NAME, mac.name)
+            .apply()
+        usingManual = false
+        applyActiveMac(mac)
+        notifyMacSelected(mac)
+        updatePill()
+        updateChooseDeviceButton()
+        if (byUser) {
+            showIndicator(getString(R.string.selected_device, mac.name), IndicatorKind.NEUTRAL)
+        }
+    }
+
+    private fun updateChooseDeviceButton() {
+        val enabled = foundMacs.isNotEmpty()
+        chooseDeviceButton.isEnabled = enabled
+        chooseDeviceButton.alpha = if (enabled) 1f else 0.45f
+    }
+
+    private fun encodePhoneName(): String {
+        return try {
+            URLEncoder.encode(phoneName, "UTF-8")
+        } catch (e: Exception) {
+            "Android%20phone"
+        }
+    }
+
+    private fun notifyMacSelected(mac: DiscoveredMac) {
+        if (lastNotifiedMacId == mac.id) return
+        lastNotifiedMacId = mac.id
+        val request = try {
+            Request.Builder()
+                .url(mac.endpoint.selectUrl)
+                .header("X-SnapBridge-Device-Id", phoneId)
+                .header("X-SnapBridge-Device-Name", encodePhoneName())
+                .post(ByteArray(0).toRequestBody(null))
+                .build()
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not build select request", e)
+            return
+        }
+        httpClient.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                Log.w(TAG, "Could not tell Mac that this phone was selected", e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                response.close()
+            }
+        })
+    }
+
+    private fun maybeShowChooser() {
+        if (foundMacs.size <= 1 || activeMacId != null || chooserShown) return
+        // Ask once per discovery when more than one Mac is on the network.
+        chooserShown = true
+        showChooserDialog()
+    }
+
+    private fun showChooserDialog() {
+        val macs = foundMacs.values.toList()
+        if (macs.isEmpty()) {
+            showIndicator(getString(R.string.no_devices_found), IndicatorKind.NEUTRAL)
+            return
+        }
+        val labels = macs.map { mac ->
+            val mark = if (mac.id == activeMacId) "  ✓" else ""
+            "${mac.name}  (${mac.endpoint.display})$mark"
+        }.toTypedArray()
+        try {
+            AlertDialog.Builder(this)
+                .setTitle(R.string.choose_device_title)
+                .setItems(labels) { _, which -> selectMac(macs[which], byUser = true) }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not show device chooser", e)
+        }
     }
 }
