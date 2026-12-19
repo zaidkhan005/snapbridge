@@ -144,16 +144,110 @@
             android:textStyle="bold"
             android:visibility="invisible" />
 
-        <View
-            android:id="@+id/shutterButton"
-            android:layout_width="84dp"
-            android:layout_height="84dp"
-            android:background="@drawable/bg_shutter"
-            android:clickable="true"
-            android:contentDescription="@string/shutter_description"
-            android:elevation="8dp"
-            android:focusable="true"
-            android:foreground="?android:attr/selectableItemBackgroundBorderless" />
+        <LinearLayout
+            android:id="@+id/zoomRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="24dp"
+            android:layout_marginEnd="24dp"
+            android:layout_marginBottom="14dp"
+            android:background="@drawable/bg_manual_row"
+            android:elevation="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="4dp">
+
+            <Button
+                android:id="@+id/zoomOutButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_use_button"
+                android:backgroundTint="@null"
+                android:contentDescription="@string/zoom_out"
+                android:minWidth="0dp"
+                android:padding="0dp"
+                android:stateListAnimator="@null"
+                android:text="−"
+                android:textColor="@color/white"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <SeekBar
+                android:id="@+id/zoomBar"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:contentDescription="@string/zoom_slider"
+                android:max="100"
+                android:progress="0"
+                android:progressTint="@color/snap_green"
+                android:thumbTint="@color/white" />
+
+            <Button
+                android:id="@+id/zoomInButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_use_button"
+                android:backgroundTint="@null"
+                android:contentDescription="@string/zoom_in"
+                android:minWidth="0dp"
+                android:padding="0dp"
+                android:stateListAnimator="@null"
+                android:text="+"
+                android:textColor="@color/white"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/zoomLabel"
+                android:layout_width="52dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/zoom_default"
+                android:textColor="@color/white"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="24dp"
+            android:paddingEnd="24dp">
+
+            <Button
+                android:id="@+id/switchCameraButton"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:layout_gravity="start|center_vertical"
+                android:background="@drawable/bg_use_button"
+                android:backgroundTint="@null"
+                android:contentDescription="@string/switch_camera_description"
+                android:minWidth="76dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:stateListAnimator="@null"
+                android:text="@string/switch_camera"
+                android:textAllCaps="false"
+                android:textColor="@color/white"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <View
+                android:id="@+id/shutterButton"
+                android:layout_width="84dp"
+                android:layout_height="84dp"
+                android:layout_gravity="center"
+                android:background="@drawable/bg_shutter"
+                android:clickable="true"
+                android:contentDescription="@string/shutter_description"
+                android:elevation="8dp"
+                android:focusable="true"
+                android:foreground="?android:attr/selectableItemBackgroundBorderless" />
+        </FrameLayout>
     </LinearLayout>
 
     <LinearLayout
