@@ -15,25 +15,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Apply source patch and push if needed
-        run: |
-          set -euo pipefail
-          CHANGED=0
-          for PATCH in .github/patches/*.patch; do
-            [ -f "$PATCH" ] || continue
-            if ! git apply --reverse --check "$PATCH" >/dev/null 2>&1; then
-              git apply "$PATCH"
-              CHANGED=1
-            fi
-          done
-          if [ "$CHANGED" = "1" ]; then
-            git config user.name "zaidkhan005"
-            git config user.email "197888861+zaidkhan005@users.noreply.github.com"
-            git add android-shutter
-            git commit -m "Add device selection to the Android app"
-            git push
-          fi
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
