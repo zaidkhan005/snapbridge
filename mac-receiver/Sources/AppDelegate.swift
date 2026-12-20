@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private let menu = NSMenu()
     private let addressItem = NSMenuItem(title: "Mac IP (en0): checking...", action: nil, keyEquivalent: "")
+    private let pairingItem = NSMenuItem(title: "Pairing code: ......", action: nil, keyEquivalent: "")
     private let thumbnailController = ThumbnailPanelController()
     private var server: HTTPServer?
     private var addressTimer: Timer?
@@ -18,6 +19,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         setupMenuBar()
+
+        // Photos from earlier runs are not needed. The column only shows new ones.
+        try? FileManager.default.removeItem(at: recentPhotoDirectory)
 
         // Clicking the floating thumbnail opens the photo editor.
         thumbnailController.onOpen = { [weak self] image in
@@ -30,6 +34,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             },
             onSelect: { [weak self] phone in
                 self?.acceptPhoneSelection(phone) ?? false
+            },
+            onPair: { phone, code in
+                guard phone.isValid else { return nil }
+                return PairingStore.pair(code: code)
             }
         )
 
@@ -101,6 +109,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         addressItem.isEnabled = false
         menu.addItem(addressItem)
+        pairingItem.isEnabled = false
+        menu.addItem(pairingItem)
         menu.addItem(.separator())
 
         let testItem = NSMenuItem(title: "Test Thumbnail", action: #selector(showTestThumbnail), keyEquivalent: "")
@@ -122,6 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func refreshAddress() {
+        pairingItem.title = "Pairing code: \(model.pairingCode)"
         if let address = en0IPv4Address() {
             addressItem.title = "Mac IP (en0): \(address):\(serverPort)"
             model.addressText = "\(address):\(serverPort)"
@@ -196,7 +207,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return false
         }
 
+        // Each photo gets its own temp file, so older cards in the column keep
+        // a valid file to drag. The newest photo is also saved as snap_latest.jpg
+        // for the photo editor menu item.
+        let recentURL = Self.newRecentPhotoURL()
         do {
+            try jpeg.write(to: recentURL, options: .atomic)
             try jpeg.write(to: latestFileURL, options: .atomic)
         } catch {
             NSLog("SnapBridge: could not save JPEG: %@", String(describing: error))
@@ -220,10 +236,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 NSLog("SnapBridge: could not write the image and file URL to the pasteboard")
             }
 
-            self.thumbnailController.show(image: image, dragURL: latestFileURL)
+            self.thumbnailController.show(image: image, dragURL: recentURL)
         }
 
         return true
+    }
+
+    /// Returns a new file URL in the recent photo folder for one incoming photo.
+    private static func newRecentPhotoURL() -> URL {
+        try? FileManager.default.createDirectory(at: recentPhotoDirectory, withIntermediateDirectories: true)
+        let stamp = Int(Date().timeIntervalSince1970 * 1000)
+        let suffix = UUID().uuidString.prefix(6).lowercased()
+        return recentPhotoDirectory.appendingPathComponent("snap_\(stamp)_\(suffix).jpg")
     }
 
     @objc private func showTestThumbnail() {
@@ -241,6 +265,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             dragURL = latestFileURL
         }
 
+        // The test card replaces the column with one sample photo.
+        thumbnailController.hide()
         thumbnailController.show(image: image, dragURL: dragURL)
     }
 

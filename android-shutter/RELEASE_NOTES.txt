@@ -1,0 +1,2 @@
+Pair your phone with the Mac with the 6-digit code in the SnapBridge window.
+The update prompt shows what is new and checks the package before install.

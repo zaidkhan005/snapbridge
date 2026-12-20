@@ -91,25 +91,100 @@ private final class ThumbnailHostingView: NSHostingView<ThumbnailView> {
     }
 }
 
-/// Owns the floating thumbnail panel, its hover-aware timer, and its placement.
+/// Owns the floating thumbnail panels. Several photos taken in a row stack in
+/// a column in the bottom-right corner: the newest photo is at the bottom and
+/// older photos peek out above it. Each card has its own timer, hover pause,
+/// close button, drag gesture, and click-to-edit action.
 final class ThumbnailPanelController {
-    /// Called when the user clicks the thumbnail. Opens the photo editor.
+    /// Called when the user clicks a thumbnail. Opens the photo editor.
     var onOpen: ((NSImage) -> Void)?
-    private let panel: ThumbnailPanel
-    private var hostingView: ThumbnailHostingView?
-    private var dismissTimer: Timer?
-    private var dismissDeadline: Date?
-    private var remainingOnHoverStart: TimeInterval?
-    private var isHovered = false
 
-    init() {
-        panel = ThumbnailPanel(
+    private struct Card {
+        let id: UUID
+        let image: NSImage
+        let dragURL: URL
+        let panel: ThumbnailPanel
+        let host: ThumbnailHostingView
+        var dismissTimer: Timer?
+        var dismissDeadline: Date?
+        var remainingOnHoverStart: TimeInterval?
+        var isHovered: Bool
+    }
+
+    /// Index 0 is the newest photo: at the bottom of the column and in front.
+    private var cards: [Card] = []
+
+    init() {}
+
+    func show(image: NSImage, dragURL: URL) {
+        let id = UUID()
+        let panel = ThumbnailPanel(
             contentRect: NSRect(x: 0, y: 0, width: thumbnailWidth, height: thumbnailHeight),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
+        configure(panel)
 
+        let view = ThumbnailView(
+            image: image,
+            dragURL: dragURL,
+            onClose: { [weak self] in self?.dismiss(id: id) },
+            onOpen: { [weak self] in self?.onOpen?(image) }
+        )
+        let host = ThumbnailHostingView(rootView: view)
+        host.frame = NSRect(x: 0, y: 0, width: thumbnailWidth, height: thumbnailHeight)
+        host.autoresizingMask = [.width, .height]
+        host.wantsLayer = true
+        host.layer?.backgroundColor = NSColor.clear.cgColor
+        host.onHoverChange = { [weak self] hovering in
+            self?.setHovered(id: id, hovering: hovering)
+        }
+        panel.contentView = host
+
+        cards.insert(
+            Card(
+                id: id,
+                image: image,
+                dragURL: dragURL,
+                panel: panel,
+                host: host,
+                dismissTimer: nil,
+                dismissDeadline: nil,
+                remainingOnHoverStart: nil,
+                isHovered: false
+            ),
+            at: 0
+        )
+
+        // Remove the oldest photos when the column is full.
+        while cards.count > thumbnailStackMax {
+            close(cards.removeLast())
+        }
+
+        layout()
+
+        // A new capture can arrive while the pointer is already over the column.
+        if panel.frame.contains(NSEvent.mouseLocation) {
+            if let index = cards.firstIndex(where: { $0.id == id }) {
+                cards[index].isHovered = true
+                cards[index].remainingOnHoverStart = thumbnailLifetime
+            }
+        } else {
+            scheduleDismiss(id: id, after: thumbnailLifetime)
+        }
+    }
+
+    /// Hides all thumbnails right away, for example when an update is required.
+    func hide() {
+        let all = cards
+        cards.removeAll()
+        for card in all {
+            close(card)
+        }
+    }
+
+    private func configure(_ panel: ThumbnailPanel) {
         panel.level = .floating
         panel.isFloatingPanel = true
         panel.isOpaque = false
@@ -123,99 +198,69 @@ final class ThumbnailPanelController {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
     }
 
-    func show(image: NSImage, dragURL: URL) {
-        let view = ThumbnailView(
-            image: image,
-            dragURL: dragURL,
-            onClose: { [weak self] in self?.dismiss() },
-            onOpen: { [weak self] in self?.onOpen?(image) }
-        )
-
-        if let hostingView {
-            hostingView.rootView = view
-        } else {
-            let host = ThumbnailHostingView(rootView: view)
-            host.onHoverChange = { [weak self] hovering in self?.setHovered(hovering) }
-            host.frame = NSRect(x: 0, y: 0, width: thumbnailWidth, height: thumbnailHeight)
-            host.autoresizingMask = [.width, .height]
-            host.wantsLayer = true
-            host.layer?.backgroundColor = NSColor.clear.cgColor
-            panel.contentView = host
-            hostingView = host
-        }
-
-        positionOnMainScreen()
-        clearTimer()
-        isHovered = false
-        remainingOnHoverStart = nil
-
-        panel.orderFrontRegardless()
-
-        // A new capture can arrive while the pointer is already over the panel.
-        if panel.frame.contains(NSEvent.mouseLocation) {
-            isHovered = true
-            remainingOnHoverStart = thumbnailLifetime
-        } else {
-            scheduleDismiss(after: thumbnailLifetime)
-        }
-    }
-
-    /// Hides the panel right away, for example when an update is required.
-    func hide() {
-        dismiss()
-    }
-
-    private func positionOnMainScreen() {
+    /// Places the cards in a column at the bottom-right corner of the main
+    /// screen. Each older card sits one step higher than the card below it.
+    private func layout() {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         let visible = screen.visibleFrame
-        let origin = NSPoint(
-            x: visible.maxX - thumbnailWidth - thumbnailPadding,
-            y: visible.minY + thumbnailPadding
-        )
-        panel.setFrameOrigin(origin)
+
+        for (index, card) in cards.enumerated() {
+            let origin = NSPoint(
+                x: visible.maxX - thumbnailWidth - thumbnailPadding,
+                y: visible.minY + thumbnailPadding + CGFloat(index) * thumbnailStackStep
+            )
+            card.panel.setFrameOrigin(origin)
+        }
+
+        // Order the oldest card first, so the newest card stays in front.
+        for card in cards.reversed() {
+            card.panel.orderFrontRegardless()
+        }
     }
 
-    private func setHovered(_ hovering: Bool) {
-        guard hovering != isHovered else { return }
-        isHovered = hovering
+    private func close(_ card: Card) {
+        card.dismissTimer?.invalidate()
+        card.panel.orderOut(nil)
+        card.panel.contentView = nil
+    }
+
+    private func dismiss(id: UUID) {
+        guard let index = cards.firstIndex(where: { $0.id == id }) else { return }
+        let card = cards.remove(at: index)
+        close(card)
+        layout()
+    }
+
+    private func setHovered(id: UUID, hovering: Bool) {
+        guard let index = cards.firstIndex(where: { $0.id == id }) else { return }
+        guard cards[index].isHovered != hovering else { return }
+        cards[index].isHovered = hovering
 
         if hovering {
             // Remember how much time was left, then stop the clock.
-            if let deadline = dismissDeadline {
-                remainingOnHoverStart = max(0, deadline.timeIntervalSinceNow)
-            } else if remainingOnHoverStart == nil {
-                remainingOnHoverStart = thumbnailLifetime
+            if let deadline = cards[index].dismissDeadline {
+                cards[index].remainingOnHoverStart = max(0, deadline.timeIntervalSinceNow)
+            } else if cards[index].remainingOnHoverStart == nil {
+                cards[index].remainingOnHoverStart = thumbnailLifetime
             }
-            dismissTimer?.invalidate()
-            dismissTimer = nil
-            dismissDeadline = nil
+            cards[index].dismissTimer?.invalidate()
+            cards[index].dismissTimer = nil
+            cards[index].dismissDeadline = nil
         } else {
-            let remaining = remainingOnHoverStart ?? thumbnailLifetime
-            remainingOnHoverStart = nil
-            scheduleDismiss(after: max(0.1, remaining))
+            let remaining = cards[index].remainingOnHoverStart ?? thumbnailLifetime
+            cards[index].remainingOnHoverStart = nil
+            scheduleDismiss(id: id, after: max(0.1, remaining))
         }
     }
 
-    private func scheduleDismiss(after interval: TimeInterval) {
-        dismissTimer?.invalidate()
-        dismissDeadline = Date().addingTimeInterval(interval)
+    private func scheduleDismiss(id: UUID, after interval: TimeInterval) {
+        guard let index = cards.firstIndex(where: { $0.id == id }) else { return }
+        cards[index].dismissTimer?.invalidate()
+        cards[index].dismissDeadline = Date().addingTimeInterval(interval)
         let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
-            self?.dismiss()
+            self?.dismiss(id: id)
         }
-        dismissTimer = timer
+        cards[index].dismissTimer = timer
         RunLoop.main.add(timer, forMode: .common)
-    }
-
-    private func clearTimer() {
-        dismissTimer?.invalidate()
-        dismissTimer = nil
-        dismissDeadline = nil
-    }
-
-    private func dismiss() {
-        clearTimer()
-        remainingOnHoverStart = nil
-        isHovered = false
-        panel.orderOut(nil)
     }
 }

@@ -10,11 +10,13 @@ private final class HTTPConnection {
     private let queue: DispatchQueue
     private let onJPEG: (Data, PhoneIdentity) -> Bool
     private let onSelect: (PhoneIdentity) -> Bool
+    private let onPair: (PhoneIdentity, String) -> String?
     private let onFinish: () -> Void
 
     private enum Route {
         case upload
         case select
+        case pair
     }
 
     private var buffer = Data()
@@ -25,18 +27,22 @@ private final class HTTPConnection {
     private var finished = false
     private var route: Route = .upload
     private var phone = PhoneIdentity(id: "", name: "")
+    private var token = ""
+    private var pairCode = ""
 
     init(
         connection: NWConnection,
         queue: DispatchQueue,
         onJPEG: @escaping (Data, PhoneIdentity) -> Bool,
         onSelect: @escaping (PhoneIdentity) -> Bool,
+        onPair: @escaping (PhoneIdentity, String) -> String?,
         onFinish: @escaping () -> Void
     ) {
         self.connection = connection
         self.queue = queue
         self.onJPEG = onJPEG
         self.onSelect = onSelect
+        self.onPair = onPair
         self.onFinish = onFinish
     }
 
@@ -123,13 +129,27 @@ private final class HTTPConnection {
             let body = buffer.subdata(in: bodyStart..<bodyEnd)
 
             switch route {
+            case .pair:
+                if let newToken = onPair(phone, pairCode) {
+                    sendResponse(status: "200 OK", contentType: "text/plain", body: Data(newToken.utf8))
+                } else {
+                    sendResponse(status: "401 Unauthorized", contentType: "text/plain", body: Data("Wrong pairing code".utf8))
+                }
             case .select:
+                guard PairingStore.isPaired(token: token) else {
+                    sendResponse(status: "401 Unauthorized", contentType: "text/plain", body: Data("Pairing needed".utf8))
+                    return
+                }
                 if onSelect(phone) {
                     sendResponse(status: "200 OK", contentType: "text/plain", body: Data("OK".utf8))
                 } else {
                     sendResponse(status: "400 Bad Request", contentType: "text/plain", body: Data("Missing device id".utf8))
                 }
             case .upload:
+                guard PairingStore.isPaired(token: token) else {
+                    sendResponse(status: "401 Unauthorized", contentType: "text/plain", body: Data("Pairing needed".utf8))
+                    return
+                }
                 if onJPEG(body, phone) {
                     sendResponse(status: "200 OK", contentType: "text/plain", body: Data("OK".utf8))
                 } else {
@@ -175,6 +195,8 @@ private final class HTTPConnection {
             route = .upload
         case "/select":
             route = .select
+        case "/pair":
+            route = .pair
         default:
             sendResponse(status: "404 Not Found")
             return false
@@ -201,6 +223,8 @@ private final class HTTPConnection {
             id: (headers["x-snapbridge-device-id"] ?? "").trimmingCharacters(in: .whitespaces),
             name: decodedName.trimmingCharacters(in: .whitespacesAndNewlines)
         )
+        token = (headers["x-snapbridge-token"] ?? "").trimmingCharacters(in: .whitespaces)
+        pairCode = (headers["x-snapbridge-pair-code"] ?? "").trimmingCharacters(in: .whitespaces)
 
         contentLength = length
         expectsContinue = headers["expect"]?.lowercased() == "100-continue"
@@ -258,15 +282,18 @@ final class HTTPServer {
     private let queue = DispatchQueue(label: "com.snapbridge.server", qos: .userInitiated)
     private let onJPEG: (Data, PhoneIdentity) -> Bool
     private let onSelect: (PhoneIdentity) -> Bool
+    private let onPair: (PhoneIdentity, String) -> String?
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: HTTPConnection] = [:]
 
     init(
         onJPEG: @escaping (Data, PhoneIdentity) -> Bool,
-        onSelect: @escaping (PhoneIdentity) -> Bool
+        onSelect: @escaping (PhoneIdentity) -> Bool,
+        onPair: @escaping (PhoneIdentity, String) -> String?
     ) {
         self.onJPEG = onJPEG
         self.onSelect = onSelect
+        self.onPair = onPair
     }
 
     func start() {
@@ -333,7 +360,8 @@ final class HTTPServer {
                     connection: connection,
                     queue: self.queue,
                     onJPEG: self.onJPEG,
-                    onSelect: self.onSelect
+                    onSelect: self.onSelect,
+                    onPair: self.onPair
                 ) { [weak self] in
                     self?.connections.removeValue(forKey: id)
                 }

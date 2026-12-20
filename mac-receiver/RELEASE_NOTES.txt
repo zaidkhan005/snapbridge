@@ -1,0 +1,3 @@
+Photos taken in a row now stack in a column of thumbnails.
+Pairing: the phone needs the 6-digit code from the SnapBridge window.
+The update prompt shows what is new and checks the package before install.

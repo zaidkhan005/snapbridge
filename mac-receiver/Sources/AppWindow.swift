@@ -12,21 +12,22 @@ struct AppWindowView: View {
                 header
                 statusCard
                 deviceCard
+                pairingCard
                 permissionCard
                 startupCard
                 Spacer(minLength: 0)
                 footer
             }
             .padding(22)
-            .frame(width: 430, height: 720, alignment: .topLeading)
+            .frame(width: 430, height: 800, alignment: .topLeading)
             .background(Color(nsColor: .windowBackgroundColor))
 
             if updates.updateRequired {
                 UpdateOverlayView(updates: updates)
-                    .frame(width: 430, height: 720)
+                    .frame(width: 430, height: 800)
             }
         }
-        .frame(width: 430, height: 720)
+        .frame(width: 430, height: 800)
     }
 
     private var header: some View {
@@ -136,6 +137,26 @@ struct AppWindowView: View {
                 }
             }
             Text("The choice is saved and shared with the phone app. Photos from any phone still arrive.")
+                .font(.system(size: 11))
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var pairingCard: some View {
+        card("PAIRING") {
+            HStack(spacing: 10) {
+                Text(model.pairingCode)
+                    .font(.system(size: 24, weight: .bold).monospacedDigit())
+                    .tracking(3)
+                    .textSelection(.enabled)
+                Spacer()
+                Button("New code") {
+                    model.newPairingCode()
+                }
+                .controlSize(.small)
+            }
+            Text("Type this 6-digit code in SnapBridge Shutter on your phone one time. Phones without the code cannot send photos.")
                 .font(.system(size: 11))
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -279,11 +300,27 @@ struct UpdateOverlayView: View {
                     .foregroundColor(.orange)
                 Text("Update required")
                     .font(.system(size: 20, weight: .bold))
-                Text("A new version of SnapBridge for Mac is on GitHub. Update now to keep using SnapBridge.")
+                Text(updates.latestVersion.isEmpty
+                     ? "A new version of SnapBridge for Mac is on GitHub. Update now to keep using SnapBridge."
+                     : "Version \(updates.latestVersion) of SnapBridge for Mac is on GitHub. Update now to keep using SnapBridge.")
                     .font(.system(size: 13))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .foregroundColor(.secondary)
+
+                if !updates.latestNotes.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("What is new")
+                            .font(.system(size: 12, weight: .semibold))
+                        ForEach(updates.latestNotes, id: \.self) { note in
+                            Text("• \(note)")
+                                .font(.system(size: 11))
+                                .foregroundColor(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
 
                 progressArea
 
@@ -312,7 +349,7 @@ struct UpdateOverlayView: View {
                 .font(.system(size: 11))
             }
             .padding(22)
-            .frame(width: 330)
+            .frame(width: 350)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(Color(nsColor: .windowBackgroundColor))
@@ -378,7 +415,7 @@ final class SnapBridgeWindowController: NSWindowController {
         window.title = "SnapBridge"
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.isReleasedWhenClosed = false
-        window.setContentSize(NSSize(width: 430, height: 720))
+        window.setContentSize(NSSize(width: 430, height: 800))
         window.center()
         super.init(window: window)
     }

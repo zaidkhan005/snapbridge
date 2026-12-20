@@ -18,6 +18,9 @@ data class Endpoint(val host: String, val port: Int) {
 
     val selectUrl: String
         get() = "http://$hostForUrl:$port/select"
+
+    val pairUrl: String
+        get() = "http://$hostForUrl:$port/pair"
 }
 
 /**

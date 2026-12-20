@@ -23,6 +23,8 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
+import android.text.InputFilter
+import android.text.InputType
 import android.text.TextWatcher
 import android.util.Log
 import android.view.MotionEvent
@@ -33,6 +35,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
@@ -76,6 +79,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
 
@@ -88,7 +92,8 @@ class MainActivity : ComponentActivity() {
         const val PREF_SELECTED_MAC_ID = "selected_mac_id"
         const val PREF_SELECTED_MAC_NAME = "selected_mac_name"
         const val PREF_PHONE_ID = "phone_device_id"
-        const val PREF_REQUIRED_BUILD = "required_update_build"
+        const val PREF_REQUIRED_VERSION = "required_update_version"
+        const val PREF_PAIR_TOKENS = "pair_tokens"
         const val MAX_UPLOAD_WIDTH = 1600
         const val JPEG_QUALITY = 85
         const val UPLOAD_TIMEOUT_SECONDS = 3L
@@ -124,6 +129,7 @@ class MainActivity : ComponentActivity() {
     // Updates
     private lateinit var updateOverlay: View
     private lateinit var updateMessage: TextView
+    private lateinit var updateNotesView: TextView
     private lateinit var updateProgress: ProgressBar
     private lateinit var updateButton: Button
     private lateinit var updateError: TextView
@@ -137,6 +143,12 @@ class MainActivity : ComponentActivity() {
     }
     private enum class UpdateStage { NONE, READY, DOWNLOADING, NEEDS_PERMISSION, INSTALLING, FAILED }
     private var updateStage = UpdateStage.NONE
+    private var remoteVersion = ""
+    private var updateNotes: List<String> = emptyList()
+
+    // Pairing with a Mac
+    private var pairingDialogShowing = false
+    private var pairingPromptedKey: String? = null
 
     // Storage and discovery
     private lateinit var sharedPrefs: SharedPreferences
@@ -861,6 +873,14 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        // The Mac only accepts photos from paired phones.
+        val macKey = activeMacKey() ?: "manual:${target.display}"
+        val token = tokenFor(macKey)
+        if (token == null) {
+            showPairingDialog(macKey, target, connectedName ?: target.display)
+            return
+        }
+
         val capture = imageCapture
         if (capture == null) {
             showIndicator(getString(R.string.error_camera_not_ready), IndicatorKind.ERROR)
@@ -896,7 +916,7 @@ class MainActivity : ComponentActivity() {
                                 IndicatorKind.NEUTRAL,
                                 autoHide = false
                             )
-                            uploadPhoto(encoded, target)
+                            uploadPhoto(encoded, target, token, macKey)
                         }
                     }
 
@@ -981,12 +1001,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun uploadPhoto(jpeg: ByteArray, target: Endpoint) {
+    private fun uploadPhoto(jpeg: ByteArray, target: Endpoint, token: String, macKey: String) {
         val request = try {
             Request.Builder()
                 .url(target.uploadUrl)
                 .header("X-SnapBridge-Device-Id", phoneId)
                 .header("X-SnapBridge-Device-Name", encodePhoneName())
+                .header("X-SnapBridge-Token", token)
                 .post(jpeg.toRequestBody(JPEG_MEDIA_TYPE))
                 .build()
         } catch (e: IllegalArgumentException) {
@@ -1011,6 +1032,11 @@ class MainActivity : ComponentActivity() {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     if (successful) {
                         finishSending(true, getString(R.string.sent_success))
+                    } else if (code == 401) {
+                        // The Mac forgot this phone, for example after a reset.
+                        clearToken(macKey)
+                        pairingPromptedKey = null
+                        finishSending(false, getString(R.string.error_pairing_needed))
                     } else {
                         finishSending(false, getString(R.string.error_http, code))
                     }
@@ -1280,8 +1306,11 @@ class MainActivity : ComponentActivity() {
             manualEndpoint = mac.endpoint
             setManualText(mac.endpoint)
         }
-        // When this Mac is the saved choice, tell the Mac that this phone picked it.
-        if (savedMacId == mac.id) {
+        if (tokenFor(mac.id) == null) {
+            // Ask for the code from the Mac window one time.
+            maybeShowPairingDialog(mac.id, mac.endpoint, mac.name)
+        } else if (savedMacId == mac.id) {
+            // When this Mac is the saved choice, tell the Mac that this phone picked it.
             notifyMacSelected(mac)
         }
     }
@@ -1294,7 +1323,6 @@ class MainActivity : ComponentActivity() {
             .apply()
         usingManual = false
         applyActiveMac(mac)
-        notifyMacSelected(mac)
         updatePill()
         updateChooseDeviceButton()
         if (byUser) {
@@ -1318,12 +1346,14 @@ class MainActivity : ComponentActivity() {
 
     private fun notifyMacSelected(mac: DiscoveredMac) {
         if (lastNotifiedMacId == mac.id) return
+        val token = tokenFor(mac.id) ?: return
         lastNotifiedMacId = mac.id
         val request = try {
             Request.Builder()
                 .url(mac.endpoint.selectUrl)
                 .header("X-SnapBridge-Device-Id", phoneId)
                 .header("X-SnapBridge-Device-Name", encodePhoneName())
+                .header("X-SnapBridge-Token", token)
                 .post(ByteArray(0).toRequestBody(null))
                 .build()
         } catch (e: Exception) {
@@ -1370,12 +1400,180 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---------------------------------------------------------------------
+    // Pairing: the phone sends the 6-digit code from the Mac window once,
+    // then keeps the long token the Mac returns.
+    // ---------------------------------------------------------------------
+
+    private fun activeMacKey(): String? {
+        val target = activeTarget() ?: return null
+        if (usingManual || resolvedEndpoint == null) return "manual:${target.display}"
+        return activeMacId ?: "endpoint:${target.display}"
+    }
+
+    private fun tokenFor(key: String): String? {
+        val raw = sharedPrefs.getString(PREF_PAIR_TOKENS, null) ?: return null
+        return try {
+            JSONObject(raw).optString(key, "").takeIf { it.isNotEmpty() }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun saveToken(key: String, token: String) {
+        val json = try {
+            JSONObject(sharedPrefs.getString(PREF_PAIR_TOKENS, null) ?: "{}")
+        } catch (e: Exception) {
+            JSONObject()
+        }
+        json.put(key, token)
+        sharedPrefs.edit().putString(PREF_PAIR_TOKENS, json.toString()).apply()
+    }
+
+    private fun clearToken(key: String) {
+        val json = try {
+            JSONObject(sharedPrefs.getString(PREF_PAIR_TOKENS, null) ?: "{}")
+        } catch (e: Exception) {
+            JSONObject()
+        }
+        json.remove(key)
+        sharedPrefs.edit().putString(PREF_PAIR_TOKENS, json.toString()).apply()
+    }
+
+    private fun maybeShowPairingDialog(key: String, endpoint: Endpoint, name: String) {
+        if (pairingDialogShowing || pairingPromptedKey == key) return
+        pairingPromptedKey = key
+        showPairingDialog(key, endpoint, name)
+    }
+
+    private fun showPairingDialog(key: String, endpoint: Endpoint, name: String) {
+        if (pairingDialogShowing || isFinishing || isDestroyed) return
+        pairingDialogShowing = true
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(8), dp(22), 0)
+        }
+        val hint = TextView(this).apply {
+            text = getString(R.string.pairing_message, name)
+            textSize = 14f
+            setTextColor(Color.BLACK)
+        }
+        val codeInput = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            filters = arrayOf<InputFilter>(InputFilter.LengthFilter(6))
+            setHint("000000")
+            setSingleLine()
+            setTextColor(Color.BLACK)
+            setHintTextColor(Color.GRAY)
+        }
+        val errorText = TextView(this).apply {
+            setTextColor(Color.parseColor("#C62828"))
+            textSize = 12f
+            visibility = View.GONE
+        }
+        container.addView(hint)
+        container.addView(codeInput)
+        container.addView(errorText)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.pairing_title)
+            .setView(container)
+            .setPositiveButton(R.string.pairing_button, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        dialog.setOnDismissListener {
+            pairingDialogShowing = false
+        }
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val code = codeInput.text?.toString().orEmpty().trim()
+                if (code.length != 6) {
+                    errorText.text = getString(R.string.pairing_error_code)
+                    errorText.visibility = View.VISIBLE
+                    return@setOnClickListener
+                }
+                val button = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                button.isEnabled = false
+                errorText.visibility = View.GONE
+                pairWith(endpoint, code) { token, message ->
+                    if (isFinishing || isDestroyed) return@pairWith
+                    if (token != null) {
+                        saveToken(key, token)
+                        pairingPromptedKey = null
+                        dialog.dismiss()
+                        showIndicator(getString(R.string.pairing_success), IndicatorKind.SUCCESS)
+                        lastNotifiedMacId = null
+                        foundMacs[key]?.let { mac -> notifyMacSelected(mac) }
+                    } else if (dialog.isShowing) {
+                        button.isEnabled = true
+                        errorText.text = message ?: getString(R.string.pairing_error_wrong)
+                        errorText.visibility = View.VISIBLE
+                    }
+                }
+            }
+        }
+        try {
+            dialog.show()
+        } catch (e: Exception) {
+            pairingDialogShowing = false
+            Log.w(TAG, "Could not show pairing dialog", e)
+        }
+    }
+
+    private fun pairWith(endpoint: Endpoint, code: String, onResult: (String?, String?) -> Unit) {
+        val request = try {
+            Request.Builder()
+                .url(endpoint.pairUrl)
+                .header("X-SnapBridge-Device-Id", phoneId)
+                .header("X-SnapBridge-Device-Name", encodePhoneName())
+                .header("X-SnapBridge-Pair-Code", code)
+                .post(ByteArray(0).toRequestBody(null))
+                .build()
+        } catch (e: Exception) {
+            onResult(null, getString(R.string.error_invalid_address))
+            return
+        }
+        httpClient.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                Log.w(TAG, "Pairing failed", e)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    onResult(null, getString(R.string.error_send_failed, friendlyError(e)))
+                }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val status = response.code
+                val token = if (response.isSuccessful) {
+                    try {
+                        response.body?.string()?.trim().orEmpty()
+                    } catch (e: Exception) {
+                        ""
+                    }
+                } else {
+                    ""
+                }
+                response.close()
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    when {
+                        token.isNotEmpty() -> onResult(token, null)
+                        status == 401 -> onResult(null, getString(R.string.pairing_error_wrong))
+                        else -> onResult(null, getString(R.string.error_http, status))
+                    }
+                }
+            }
+        })
+    }
+
+    // ---------------------------------------------------------------------
     // Updates: check the android-latest release and install new packages
     // ---------------------------------------------------------------------
 
     private fun setupUpdateOverlay() {
         updateOverlay = findViewById(R.id.updateOverlay)
         updateMessage = findViewById(R.id.updateMessage)
+        updateNotesView = findViewById(R.id.updateNotes)
         updateProgress = findViewById(R.id.updateProgress)
         updateButton = findViewById(R.id.updateButton)
         updateError = findViewById(R.id.updateError)
@@ -1389,18 +1587,25 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        updater = AppUpdater(this, getString(R.string.build_id), object : AppUpdater.Listener {
-            override fun onRemoteBuild(remoteBuildId: String) {
+        val localVersion = getString(R.string.app_version)
+        updater = AppUpdater(this, getString(R.string.build_id), localVersion, object : AppUpdater.Listener {
+            override fun onUpdateAvailable(version: String, notes: List<String>) {
                 if (isFinishing || isDestroyed) return
-                sharedPrefs.edit().putString(PREF_REQUIRED_BUILD, remoteBuildId).apply()
+                sharedPrefs.edit().putString(PREF_REQUIRED_VERSION, version).apply()
+                remoteVersion = version
+                updateNotes = notes
                 if (updateStage == UpdateStage.NONE) {
                     showUpdateOverlay()
+                } else {
+                    applyUpdateStage(updateStage)
                 }
             }
 
             override fun onUpToDate() {
                 if (isFinishing || isDestroyed) return
-                sharedPrefs.edit().remove(PREF_REQUIRED_BUILD).apply()
+                sharedPrefs.edit().remove(PREF_REQUIRED_VERSION).apply()
+                remoteVersion = ""
+                updateNotes = emptyList()
                 if (updateStage != UpdateStage.NONE) {
                     hideUpdateOverlay()
                 }
@@ -1435,15 +1640,16 @@ class MainActivity : ComponentActivity() {
             }
         })
 
-        // An earlier run already found a newer package on GitHub. Block right away.
+        // An earlier run already found a newer version on GitHub. Block right away.
         val localBuild = getString(R.string.build_id)
-        val savedRequired = sharedPrefs.getString(PREF_REQUIRED_BUILD, null)?.takeIf { it.isNotEmpty() }
-        if (localBuild.isNotEmpty() && localBuild != "dev") {
-            if (savedRequired == localBuild) {
-                sharedPrefs.edit().remove(PREF_REQUIRED_BUILD).apply()
-            } else if (savedRequired != null) {
+        val savedVersion = sharedPrefs.getString(PREF_REQUIRED_VERSION, null)?.takeIf { it.isNotEmpty() }
+        if (localBuild.isNotEmpty() && localBuild != "dev" && savedVersion != null) {
+            if (compareVersions(savedVersion, localVersion) > 0) {
+                remoteVersion = savedVersion
                 updater.markUpdateRequired()
                 showUpdateOverlay()
+            } else {
+                sharedPrefs.edit().remove(PREF_REQUIRED_VERSION).apply()
             }
         }
     }
@@ -1468,7 +1674,13 @@ class MainActivity : ComponentActivity() {
     private fun applyUpdateStage(stage: UpdateStage) {
         updateStage = stage
         updateOverlay.visibility = View.VISIBLE
-        updateMessage.text = getString(R.string.update_message)
+        updateMessage.text = if (remoteVersion.isNotEmpty()) {
+            getString(R.string.update_message_version, remoteVersion)
+        } else {
+            getString(R.string.update_message)
+        }
+        updateNotesView.text = updateNotes.joinToString("\n") { "• $it" }
+        updateNotesView.visibility = if (updateNotes.isEmpty()) View.GONE else View.VISIBLE
         updateError.visibility = View.GONE
         when (stage) {
             UpdateStage.NONE -> {

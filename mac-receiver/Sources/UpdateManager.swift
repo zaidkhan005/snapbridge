@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import CryptoKit
 import Foundation
 
 /// Phase of the in-app update.
@@ -10,11 +11,22 @@ enum UpdatePhase: Equatable {
     case failed(String)
 }
 
+/// One release from the mac-latest release on GitHub.
+struct MacReleaseInfo {
+    let version: String
+    let buildId: String
+    let size: Int64?
+    let sha256: String
+    let notes: [String]
+}
+
 /// Checks the mac-latest release on GitHub for a newer Mac package.
-/// When GitHub has a new package, the app asks the user to update and
-/// blocks normal use until the new app is running.
+/// The app compares version numbers, not commit SHAs, so a rebuild with the
+/// same version does not force an update. When GitHub has a newer version,
+/// the app asks the user to update and blocks normal use until the new app
+/// is running.
 final class UpdateManager: NSObject, ObservableObject, URLSessionDownloadDelegate {
-    static let versionURLBase = "https://github.com/zaidkhan005/snapbridge/releases/download/mac-latest/version.txt"
+    static let releaseInfoURLBase = "https://github.com/zaidkhan005/snapbridge/releases/download/mac-latest/release.json"
     static let packageURLBase = "https://github.com/zaidkhan005/snapbridge/releases/download/mac-latest/SnapBridge-macOS.zip"
     static let releasePageURL = URL(string: "https://github.com/zaidkhan005/snapbridge/releases/tag/mac-latest")!
     static let checkInterval: TimeInterval = 120
@@ -25,8 +37,37 @@ final class UpdateManager: NSObject, ObservableObject, URLSessionDownloadDelegat
         return raw.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Version from Info.plist, for example "1.4".
+    static var localVersion: String {
+        let raw = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        return raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Compares two dotted version strings. Returns 1 when a is newer, -1 when
+    /// b is newer, and 0 when they are the same.
+    static func compareVersions(_ a: String, _ b: String) -> Int {
+        func parts(_ text: String) -> [Int] {
+            text.trimmingCharacters(in: .whitespacesAndNewlines)
+                .split(whereSeparator: { $0 == "." || $0 == "-" })
+                .map { Int($0) ?? 0 }
+        }
+        let left = parts(a)
+        let right = parts(b)
+        let count = max(left.count, right.count)
+        for index in 0..<count {
+            let l = index < left.count ? left[index] : 0
+            let r = index < right.count ? right[index] : 0
+            if l != r {
+                return l > r ? 1 : -1
+            }
+        }
+        return 0
+    }
+
     @Published private(set) var updateRequired = false
     @Published private(set) var phase: UpdatePhase = .idle
+    @Published private(set) var latestVersion = ""
+    @Published private(set) var latestNotes: [String] = []
 
     private var timer: Timer?
     private var observer: NSObjectProtocol?
@@ -35,7 +76,7 @@ final class UpdateManager: NSObject, ObservableObject, URLSessionDownloadDelegat
     private var checkTask: URLSessionDataTask?
     private var checking = false
     private var downloading = false
-    private var latestBuildId = ""
+    private var releaseInfo: MacReleaseInfo?
     private var downloadSession: URLSession?
     private var downloadTask: URLSessionDownloadTask?
     private var workDirectory: URL?
@@ -84,7 +125,7 @@ final class UpdateManager: NSObject, ObservableObject, URLSessionDownloadDelegat
         checkNow()
     }
 
-    /// Fetches version.txt from the mac-latest release.
+    /// Fetches release.json from the mac-latest release.
     func checkNow() {
         guard !checking, checkTask == nil, !downloading else { return }
 
@@ -94,14 +135,14 @@ final class UpdateManager: NSObject, ObservableObject, URLSessionDownloadDelegat
             finishFirstCheck(allowed: true)
             return
         }
-        // Once an update is required, the check only confirms the build id.
+        // Once an update is required, the check only confirms the state.
         if updateRequired {
             finishFirstCheck(allowed: false)
             return
         }
 
         let stamp = Int(Date().timeIntervalSince1970)
-        guard let url = URL(string: "\(Self.versionURLBase)?ts=\(stamp)") else {
+        guard let url = URL(string: "\(Self.releaseInfoURLBase)?ts=\(stamp)") else {
             finishFirstCheck(allowed: true)
             return
         }
@@ -115,17 +156,19 @@ final class UpdateManager: NSObject, ObservableObject, URLSessionDownloadDelegat
                 self.checking = false
                 self.checkTask = nil
 
-                var remote = ""
+                var info: MacReleaseInfo?
                 if error == nil,
                    let http = response as? HTTPURLResponse,
                    http.statusCode == 200,
                    let data {
-                    remote = String(data: data, encoding: .utf8)?
-                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    info = Self.parseReleaseInfo(data)
                 }
 
-                if !remote.isEmpty, remote != local {
-                    self.latestBuildId = remote
+                if let info, !info.version.isEmpty,
+                   Self.compareVersions(info.version, Self.localVersion) > 0 {
+                    self.releaseInfo = info
+                    self.latestVersion = info.version
+                    self.latestNotes = info.notes
                     self.updateRequired = true
                     self.timer?.invalidate()
                     self.timer = nil
@@ -137,6 +180,26 @@ final class UpdateManager: NSObject, ObservableObject, URLSessionDownloadDelegat
         }
         checkTask = task
         task.resume()
+    }
+
+    /// Reads the release.json body written by the Mac build workflow.
+    static func parseReleaseInfo(_ data: Data) -> MacReleaseInfo? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        let version = (object["version"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let buildId = (object["buildId"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let sha256 = (object["sha256"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var size: Int64?
+        if let number = object["size"] as? NSNumber {
+            size = number.int64Value
+        } else if let text = object["size"] as? String, let value = Int64(text) {
+            size = value
+        }
+        let notes = (object["notes"] as? [String] ?? [])
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return MacReleaseInfo(version: version, buildId: buildId, size: size, sha256: sha256, notes: notes)
     }
 
     private func finishFirstCheck(allowed: Bool) {
@@ -221,8 +284,25 @@ final class UpdateManager: NSObject, ObservableObject, URLSessionDownloadDelegat
             return
         }
 
+        // Check the package size and SHA-256 from release.json before install.
+        if let info = releaseInfo {
+            let fileSize = (try? FileManager.default.attributesOfItem(atPath: zipURL.path)[.size] as? NSNumber)?.int64Value
+            if let expectedSize = info.size, fileSize != expectedSize {
+                downloading = false
+                try? FileManager.default.removeItem(at: work)
+                phase = .failed("The update package has the wrong size. Try again.")
+                return
+            }
+            if !info.sha256.isEmpty, Self.sha256Hex(of: zipURL) != info.sha256 {
+                downloading = false
+                try? FileManager.default.removeItem(at: work)
+                phase = .failed("The update package did not pass the safety check. Try again.")
+                return
+            }
+        }
+
         phase = .preparing
-        let expected = latestBuildId
+        let expected = releaseInfo?.buildId ?? ""
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let message = Self.install(zipURL: zipURL, work: work, expectedBuild: expected)
             DispatchQueue.main.async {
@@ -250,6 +330,19 @@ final class UpdateManager: NSObject, ObservableObject, URLSessionDownloadDelegat
         downloadSession = nil
         downloadTask = nil
         session.finishTasksAndInvalidate()
+    }
+
+    /// Returns the SHA-256 of a file as lowercase hex text.
+    private static func sha256Hex(of url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while true {
+            let data = (try? handle.read(upToCount: 1 << 20)) ?? Data()
+            if data.isEmpty { break }
+            hasher.update(data: data)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     /// Unzips the package, checks it, and starts a helper script that waits for

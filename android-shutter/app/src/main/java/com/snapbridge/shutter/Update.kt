@@ -8,27 +8,48 @@ import android.util.Log
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import org.json.JSONObject
+
+/** Compares two dotted version names such as "1.4" and "1.10". */
+fun compareVersions(a: String, b: String): Int {
+    fun parts(text: String): List<Int> =
+        text.trim().split(".", "-").mapNotNull { it.trim().toIntOrNull() }
+
+    val left = parts(a)
+    val right = parts(b)
+    val count = maxOf(left.size, right.size)
+    for (i in 0 until count) {
+        val l = left.getOrElse(i) { 0 }
+        val r = right.getOrElse(i) { 0 }
+        if (l != r) return if (l > r) 1 else -1
+    }
+    return 0
+}
 
 /**
  * Checks the android-latest release on GitHub for a newer package, downloads
- * it, and opens the Android installer.
+ * it, checks its size and SHA-256, and opens the Android installer.
+ * Version names decide when an update is needed, so a rebuild with the same
+ * version does not force an update.
  */
 class AppUpdater(
     private val activity: Activity,
     private val localBuildId: String,
+    private val localVersion: String,
     private val listener: Listener
 ) {
     interface Listener {
-        /** GitHub has a package built from a different commit than this app. */
-        fun onRemoteBuild(remoteBuildId: String)
+        /** GitHub has a newer version than this app. */
+        fun onUpdateAvailable(version: String, notes: List<String>)
 
-        /** GitHub now has the same build as this app. */
+        /** GitHub now has the same version as this app. */
         fun onUpToDate()
 
         /** Download progress in percent. Null when the size is not known yet. */
@@ -46,14 +67,22 @@ class AppUpdater(
 
     companion object {
         private const val TAG = "SnapBridge"
-        private const val VERSION_URL =
-            "https://github.com/zaidkhan005/snapbridge/releases/download/android-latest/version.txt"
+        private const val RELEASE_INFO_URL =
+            "https://github.com/zaidkhan005/snapbridge/releases/download/android-latest/release.json"
         private const val PACKAGE_URL =
             "https://github.com/zaidkhan005/snapbridge/releases/download/android-latest/SnapBridge-Shutter.apk"
         const val RELEASE_PAGE_URL =
             "https://github.com/zaidkhan005/snapbridge/releases/tag/android-latest"
         const val CHECK_INTERVAL_MS = 2 * 60 * 1000L
     }
+
+    private data class ReleaseInfo(
+        val version: String,
+        val buildId: String,
+        val size: Long,
+        val sha256: String,
+        val notes: List<String>
+    )
 
     var updateRequired = false
         private set
@@ -63,6 +92,8 @@ class AppUpdater(
     private var pendingFile: File? = null
     private var checkCall: Call? = null
     private var downloadCall: Call? = null
+    private var remoteSize = -1L
+    private var remoteSha256 = ""
 
     private val checkClient: OkHttpClient = OkHttpClient.Builder()
         .cache(null)
@@ -82,19 +113,19 @@ class AppUpdater(
     private val canCheck: Boolean
         get() = localBuildId.isNotEmpty() && localBuildId != "dev"
 
-    /** Call when an earlier run already found a newer package on GitHub. */
+    /** Call when an earlier run already found a newer version on GitHub. */
     fun markUpdateRequired() {
         if (canCheck) updateRequired = true
     }
 
-    /** Fetches version.txt from the android-latest release. */
+    /** Fetches release.json from the android-latest release. */
     fun check() {
         if (!canCheck || checking || downloading) return
         checking = true
         val stamp = System.currentTimeMillis()
         val request = try {
             Request.Builder()
-                .url("$VERSION_URL?ts=$stamp")
+                .url("$RELEASE_INFO_URL?ts=$stamp")
                 .header("Cache-Control", "no-cache")
                 .build()
         } catch (e: Exception) {
@@ -111,29 +142,51 @@ class AppUpdater(
 
             override fun onResponse(call: Call, response: Response) {
                 checking = false
-                val remote = try {
-                    if (response.isSuccessful) {
-                        response.body?.string()?.trim().orEmpty()
-                    } else {
-                        ""
-                    }
+                val body = try {
+                    if (response.isSuccessful) response.body?.string().orEmpty() else ""
                 } catch (e: Exception) {
                     ""
                 } finally {
                     response.close()
                 }
-                if (remote.isEmpty()) return
-                if (remote == localBuildId) {
-                    if (updateRequired) {
-                        updateRequired = false
-                        activity.runOnUiThread { listener.onUpToDate() }
-                    }
-                } else {
+                val info = parseReleaseInfo(body) ?: return
+                if (info.version.isEmpty()) return
+                if (compareVersions(info.version, localVersion) > 0) {
+                    remoteSize = info.size
+                    remoteSha256 = info.sha256
                     updateRequired = true
-                    activity.runOnUiThread { listener.onRemoteBuild(remote) }
+                    activity.runOnUiThread { listener.onUpdateAvailable(info.version, info.notes) }
+                } else if (updateRequired) {
+                    updateRequired = false
+                    activity.runOnUiThread { listener.onUpToDate() }
                 }
             }
         })
+    }
+
+    private fun parseReleaseInfo(body: String): ReleaseInfo? {
+        if (body.isBlank()) return null
+        return try {
+            val json = JSONObject(body)
+            val notes = mutableListOf<String>()
+            val array = json.optJSONArray("notes")
+            if (array != null) {
+                for (i in 0 until array.length()) {
+                    val note = array.optString(i, "").trim()
+                    if (note.isNotEmpty()) notes.add(note)
+                }
+            }
+            ReleaseInfo(
+                version = json.optString("version", "").trim(),
+                buildId = json.optString("buildId", "").trim(),
+                size = json.optLong("size", -1L),
+                sha256 = json.optString("sha256", "").trim().lowercase(),
+                notes = notes
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not read release info", e)
+            null
+        }
     }
 
     /** True when the package is downloaded and waits for the installer. */
@@ -219,12 +272,41 @@ class AppUpdater(
                     fail(activity.getString(R.string.update_error_empty))
                     return
                 }
+                // Check the size and SHA-256 from release.json before install.
+                if (remoteSize > 0 && file.length() != remoteSize) {
+                    if (file.exists()) file.delete()
+                    fail(activity.getString(R.string.update_error_verify))
+                    return
+                }
+                if (remoteSha256.isNotEmpty() && sha256Hex(file) != remoteSha256) {
+                    if (file.exists()) file.delete()
+                    fail(activity.getString(R.string.update_error_verify))
+                    return
+                }
                 pendingFile = file
                 activity.runOnUiThread {
                     if (!call.isCanceled() && updateRequired) installPending()
                 }
             }
         })
+    }
+
+    private fun sha256Hex(file: File): String {
+        return try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not check update package", e)
+            ""
+        }
     }
 
     /**

@@ -27,6 +27,7 @@ final class AppModel: ObservableObject {
     @Published var macName: String = DeviceStore.macName
     @Published var phones: [PhoneOption] = DeviceStore.knownPhones.map { PhoneOption(id: $0.id, name: $0.name) }
     @Published var selectedPhoneId: String? = DeviceStore.selectedPhoneId
+    @Published var pairingCode: String = PairingStore.code
 
     var selectedPhoneName: String? {
         phones.first { $0.id == selectedPhoneId }?.name
@@ -152,6 +153,13 @@ final class AppModel: ObservableObject {
     func selectPhone(id: String?) {
         DeviceStore.saveSelectedPhoneId(id)
         selectedPhoneId = id
+    }
+
+    // MARK: - Pairing
+
+    /// Makes a new 6-digit pairing code. Phones that are already paired keep working.
+    func newPairingCode() {
+        pairingCode = PairingStore.newCode()
     }
 
     // MARK: - Open at login

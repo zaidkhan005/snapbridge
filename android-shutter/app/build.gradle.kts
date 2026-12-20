@@ -8,7 +8,8 @@ plugins {
 val snapbridgeBuildId = providers.gradleProperty("snapbridgeBuildId")
     .orNull?.trim().orEmpty().ifEmpty { "dev" }
 val snapbridgeVersionCode = providers.gradleProperty("snapbridgeVersionCode")
-    .orNull?.toIntOrNull() ?: 4
+    .orNull?.toIntOrNull() ?: 5
+val snapbridgeVersionName = "1.4"
 
 android {
     namespace = "com.snapbridge.shutter"
@@ -19,9 +20,10 @@ android {
         applicationId = "com.snapbridge.shutter"
         minSdk = 26
         targetSdk = 35
-        versionCode = maxOf(4, snapbridgeVersionCode)
-        versionName = "1.3"
+        versionCode = maxOf(5, snapbridgeVersionCode)
+        versionName = snapbridgeVersionName
         resValue("string", "build_id", snapbridgeBuildId)
+        resValue("string", "app_version", snapbridgeVersionName)
     }
 
     buildTypes {

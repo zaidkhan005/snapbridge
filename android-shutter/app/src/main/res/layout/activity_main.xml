@@ -357,6 +357,17 @@
                 android:textColor="#CCFFFFFF"
                 android:textSize="14sp" />
 
+            <TextView
+                android:id="@+id/updateNotes"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="start"
+                android:lineSpacingExtra="2dp"
+                android:textColor="#CCFFFFFF"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
             <ProgressBar
                 android:id="@+id/updateProgress"
                 style="?android:attr/progressBarStyleHorizontal"
