@@ -16,18 +16,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Apply pending patches
-        run: |
-          python3 - <<'PY'
-          import base64, glob, gzip, os, subprocess, tempfile
-          for path in sorted(glob.glob(".github/patches/*.patch.b64")):
-              data = gzip.decompress(base64.b64decode(open(path, "rb").read()))
-              out = os.path.join(tempfile.gettempdir(), os.path.basename(path)[:-4])
-              open(out, "wb").write(data)
-              subprocess.run(["git", "apply", out], check=True)
-              print("applied", path)
-          PY
-
       - name: Build universal app bundle
         run: |
           set -euo pipefail
@@ -54,15 +42,43 @@ jobs:
           set -euo pipefail
           cd mac-receiver
           printf '%s\n' "${GITHUB_SHA}" > version.txt
-          NOTES="Download SnapBridge-macOS.zip, unzip it, and open SnapBridge.app. The app is not notarized. If macOS blocks the first start, open System Settings > Privacy & Security and click Open Anyway. SnapBridge checks the mac-latest release for a newer package and shows an update prompt inside the app."
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" SnapBridge.app/Contents/Info.plist)
+          export VERSION
+          python3 - <<'PY'
+          import hashlib, json, os
+          data = open("SnapBridge-macOS.zip", "rb").read()
+          notes = [line.strip() for line in open("RELEASE_NOTES.txt", encoding="utf-8") if line.strip()]
+          info = {
+              "version": os.environ["VERSION"],
+              "buildId": os.environ["GITHUB_SHA"],
+              "size": len(data),
+              "sha256": hashlib.sha256(data).hexdigest(),
+              "notes": notes,
+          }
+          with open("release.json", "w", encoding="utf-8") as f:
+              f.write(json.dumps(info, indent=2) + "\n")
+          body = (
+              "Download SnapBridge-macOS.zip, unzip it, and open SnapBridge.app. "
+              "The app is not notarized. If macOS blocks the first start, open "
+              "System Settings > Privacy & Security and click Open Anyway. "
+              "SnapBridge checks the mac-latest release for a newer version and "
+              "shows an update prompt inside the app.\n\n"
+              f"What is new in {os.environ['VERSION']}:\n"
+              + "\n".join("- " + n for n in notes)
+              + "\n"
+          )
+          with open("release-notes.md", "w", encoding="utf-8") as f:
+              f.write(body)
+          PY
           if gh release view mac-latest >/dev/null 2>&1; then
             gh release upload mac-latest SnapBridge-macOS.zip --clobber
             gh release upload mac-latest version.txt --clobber
-            gh release edit mac-latest --notes "$NOTES" || true
+            gh release upload mac-latest release.json --clobber
+            gh release edit mac-latest --notes-file release-notes.md || true
           else
-            gh release create mac-latest SnapBridge-macOS.zip version.txt \
+            gh release create mac-latest SnapBridge-macOS.zip version.txt release.json \
               --title "SnapBridge for Mac" \
-              --notes "$NOTES"
+              --notes-file release-notes.md
           fi
 
       - name: Upload workflow artifact
@@ -71,14 +87,3 @@ jobs:
         with:
           name: SnapBridge-macOS
           path: mac-receiver/SnapBridge-macOS.zip
-
-      - name: Write patched tree to main
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -u
-          git reset -q -- .github/workflows .github/patches
-          git add mac-receiver/Sources/Pairing.swift mac-receiver/RELEASE_NOTES.txt android-shutter/RELEASE_NOTES.txt
-          git commit -m "Version 1.4: photo stack, pairing, checked updates"
-          git push origin HEAD:main
