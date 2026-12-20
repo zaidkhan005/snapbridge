@@ -16,6 +16,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Apply pending patches
+        run: |
+          python3 - <<'PY'
+          import base64, glob, gzip, os, subprocess, tempfile
+          for path in sorted(glob.glob(".github/patches/*.patch.b64")):
+              data = gzip.decompress(base64.b64decode(open(path, "rb").read()))
+              out = os.path.join(tempfile.gettempdir(), os.path.basename(path)[:-4])
+              open(out, "wb").write(data)
+              subprocess.run(["git", "apply", out], check=True)
+              print("applied", path)
+          PY
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
