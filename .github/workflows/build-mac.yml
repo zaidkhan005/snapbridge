@@ -71,3 +71,14 @@ jobs:
         with:
           name: SnapBridge-macOS
           path: mac-receiver/SnapBridge-macOS.zip
+
+      - name: Write patched tree to main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -u
+          git add mac-receiver/Sources/Pairing.swift mac-receiver/RELEASE_NOTES.txt android-shutter/RELEASE_NOTES.txt
+          git rm -r -q .github/patches
+          git commit -m "Version 1.4: photo stack, pairing, checked updates"
+          git push origin HEAD:main
