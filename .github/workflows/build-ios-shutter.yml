@@ -1,0 +1,95 @@
+name: Build SnapBridge Shutter for iOS
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "ios-shutter/**"
+      - ".github/workflows/build-ios-shutter.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+
+      - name: Build unsigned IPA
+        run: |
+          set -euo pipefail
+          cd ios-shutter
+          xcodegen generate
+          xcodebuild -project SnapBridgeShutter.xcodeproj -scheme SnapBridgeShutter \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath build/SnapBridgeShutter.xcarchive archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+            SNAPBUILD_ID="${GITHUB_SHA}"
+          APP="build/SnapBridgeShutter.xcarchive/Products/Applications/SnapBridgeShutter.app"
+          test -d "$APP"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :SnapBridgeBuildId" "$APP/Info.plist"
+          rm -rf build/Payload SnapBridge-Shutter-iOS.ipa
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          (cd build && zip -qry ../SnapBridge-Shutter-iOS.ipa Payload)
+          ls -l SnapBridge-Shutter-iOS.ipa
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd ios-shutter
+          printf '%s\n' "${GITHUB_SHA}" > version.txt
+          PLIST="build/SnapBridgeShutter.xcarchive/Products/Applications/SnapBridgeShutter.app/Info.plist"
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PLIST")
+          export VERSION
+          python3 - <<'PY'
+          import hashlib, json, os
+          data = open("SnapBridge-Shutter-iOS.ipa", "rb").read()
+          notes = [line.strip() for line in open("RELEASE_NOTES.txt", encoding="utf-8") if line.strip()]
+          info = {
+              "version": os.environ["VERSION"],
+              "buildId": os.environ["GITHUB_SHA"],
+              "size": len(data),
+              "sha256": hashlib.sha256(data).hexdigest(),
+              "notes": notes,
+          }
+          with open("release.json", "w", encoding="utf-8") as f:
+              f.write(json.dumps(info, indent=2) + "\n")
+          body = (
+              "Download SnapBridge-Shutter-iOS.ipa. The IPA has no Apple Developer signature. "
+              "Install it on an iPhone or iPad with a sideload tool such as AltStore, "
+              "SideStore or Sideloadly, which signs the app with your Apple ID. On the "
+              "device, allow Camera and Local Network access when iOS asks. The iOS app "
+              "does not update itself; install a new IPA when a newer version is on this "
+              "release.\n\n"
+              f"What is new in {os.environ['VERSION']}:\n"
+              + "\n".join("- " + n for n in notes)
+              + "\n"
+          )
+          with open("release-notes.md", "w", encoding="utf-8") as f:
+              f.write(body)
+          PY
+          if gh release view ios-shutter-latest >/dev/null 2>&1; then
+            gh release upload ios-shutter-latest SnapBridge-Shutter-iOS.ipa --clobber
+            gh release upload ios-shutter-latest version.txt --clobber
+            gh release upload ios-shutter-latest release.json --clobber
+            gh release edit ios-shutter-latest --notes-file release-notes.md || true
+          else
+            gh release create ios-shutter-latest SnapBridge-Shutter-iOS.ipa version.txt release.json \
+              --title "SnapBridge Shutter for iOS" \
+              --notes-file release-notes.md
+          fi
+
+      - name: Upload workflow artifact
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapBridge-Shutter-iOS
+          path: ios-shutter/SnapBridge-Shutter-iOS.ipa
