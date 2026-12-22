@@ -96,6 +96,12 @@ final class ReceiverModel: ObservableObject {
         refreshSenders()
     }
 
+    /// Display name of the chosen sender, or nil when no sender is chosen.
+    var selectedSenderName: String? {
+        guard let id = selectedSenderId else { return nil }
+        return senders.first { $0.id == id }?.displayName
+    }
+
     private func refreshSenders() {
         senders = ReceiverStore.knownSenders
         selectedSenderId = ReceiverStore.selectedSenderId
