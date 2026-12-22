@@ -4,7 +4,8 @@ import SwiftUI
 // MARK: - Image output
 
 /// Crops the photo (when a crop is set) and draws all brush strokes on top.
-func renderOutput(image: NSImage, crop: CGRect?, strokes: [BrushStroke]) -> NSImage {
+/// When `maxDimension` is set, the result is a smaller preview with the same aspect.
+func renderOutput(image: NSImage, crop: CGRect?, strokes: [BrushStroke], maxDimension: CGFloat? = nil) -> NSImage {
     guard let sourceCG = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
         return image
     }
@@ -33,9 +34,23 @@ func renderOutput(image: NSImage, crop: CGRect?, strokes: [BrushStroke]) -> NSIm
         }
     }
 
-    let output = NSImage(size: NSSize(width: cropWidth, height: cropHeight))
+    var scale: CGFloat = 1
+    if let maxDimension, maxDimension > 0 {
+        let longest = max(cropWidth, cropHeight)
+        if longest > maxDimension {
+            scale = maxDimension / longest
+        }
+    }
+    let outWidth = max(1, (cropWidth * scale).rounded())
+    let outHeight = max(1, (cropHeight * scale).rounded())
+
+    let output = NSImage(size: NSSize(width: outWidth, height: outHeight))
     output.lockFocus()
     defer { output.unlockFocus() }
+
+    if scale != 1 {
+        NSGraphicsContext.current?.cgContext.scaleBy(x: outWidth / cropWidth, y: outHeight / cropHeight)
+    }
 
     NSImage(cgImage: baseCG, size: NSSize(width: cropWidth, height: cropHeight))
         .draw(

@@ -14,7 +14,7 @@ Ready-to-use packages are on the GitHub Releases page (the repo is public):
 
 The Mac app is ad-hoc signed and not notarized. If macOS blocks the first start, open System Settings > Privacy & Security and click Open Anyway.
 
-## In-app updates (version 1.5)
+## In-app updates (version 1.6)
 
 Both apps keep themselves up to date from these two releases. Each app checks only its own release:
 
@@ -123,7 +123,7 @@ The camera icon in the menu bar contains:
 - Each card closes after 15 seconds on its own. Hovering over a card pauses its timer. The X in the top-left closes that card at once, and the cards below move down.
 - Drag a thumbnail into Chrome, Safari, or Claude Desktop to attach the JPEG file. Older cards keep their own file, so their exposed top strip can still be dragged or clicked.
 - Click a thumbnail to open the photo editor. `/tmp/snapbridge_recent/` is cleared at the next app start. In the editor:
-  - **Brush** is the default tool. Drag on the photo to draw freehand strokes with the selected color (red, yellow, green, blue, white, black) and thickness. Use Undo to remove the last stroke and Clear to remove all marks.
+  - **Brush** is the default tool. Drag on the photo to draw freehand strokes with the selected color (red, yellow, green, blue, white, black) and thickness (thin, medium, thick). Use Undo to remove the last stroke and Clear to remove all marks. The canvas redraws only the stroke in progress, and the small preview card in the footer uses a scaled-down copy of the photo, so drawing stays smooth on large photos.
   - **Cut** keeps only the rectangular part you drag over the photo. Use full picture removes the cut.
   - The pulsing orange **HOLD + DRAG** card at the bottom shows the new picture (cut and brush strokes applied). A large arrow points right with the text INTO YOUR CHAT. Hold and drag the card into your chat; the app also copies the new picture to the clipboard and closes the editor when the drag ends. A plain click on the card copies the picture without closing the editor.
 
