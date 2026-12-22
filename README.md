@@ -1,71 +1,116 @@
 # SnapBridge Local Photo Bridge
 
-SnapBridge sends photos from an Android phone to a Mac over the local network. It works on regular Wi-Fi and when the Mac is connected to the phone's Mobile Hotspot. No IP address needs to be retyped when the network changes.
+SnapBridge sends photos from a phone to a computer or to another phone over the local network. It works on regular Wi-Fi and when the computer is connected to the phone's Mobile Hotspot. No IP address needs to be retyped when the network changes.
 
-- `mac-receiver/` — a Swift Package Manager menu bar app for macOS 13 or newer. It listens on port 8765, saves the JPEG, copies it to the clipboard, and shows a draggable thumbnail. Photos taken in a row stack in a column.
-- `android-shutter/` — a single-activity Kotlin Android app (minSdk 26). It finds the Mac with Bonjour, captures with CameraX, and uploads with OkHttp.
+All apps speak the same protocol, so any sender works with any receiver:
+
+| App | Folder | Role | Platform |
+| --- | --- | --- | --- |
+| SnapBridge Shutter | `android-shutter/` | Sender (take photos and send) | Android 8.0+ |
+| SnapBridge Shutter | `ios-shutter/` | Sender (take photos and send) | iOS / iPadOS 16+ |
+| SnapBridge (Mac) | `mac-receiver/` | Receiver | macOS 13+ |
+| SnapBridge Receiver | `windows-receiver/` | Receiver | Windows 10 / 11 (x64) |
+| SnapBridge Receiver | `android-receiver/` | Receiver | Android 8.0+ |
+| SnapBridge Receiver | `ios-receiver/` | Receiver | iOS / iPadOS 16+ |
+
+| Sender \ Receiver | Mac | Windows | Android | iPhone / iPad |
+| --- | --- | --- | --- | --- |
+| Android phone (SnapBridge Shutter) | yes | yes | yes | yes |
+| iPhone / iPad (SnapBridge Shutter) | yes | yes | yes | yes |
+
+- The Mac and Windows receivers run in the background (menu bar / notification area) and always listen.
+- The Android and iOS receivers listen while their app is open. iOS and Android pause apps in the background, so keep the receiver app on the screen.
+- Every receiver shows a 6-digit pairing code. A sender pairs with each receiver one time.
+- Received photos are saved on every receiver. They are also copied to the clipboard on Mac, Windows and iOS (not on the Android receiver).
 
 ## Downloads
 
 Ready-to-use packages are on the GitHub Releases page (the repo is public):
 
 - Mac: https://github.com/zaidkhan005/snapbridge/releases/tag/mac-latest — download `SnapBridge-macOS.zip`, unzip it, and open `SnapBridge.app`.
-- Android: https://github.com/zaidkhan005/snapbridge/releases/tag/android-latest — download `SnapBridge-Shutter.apk` and open it on the phone.
+- Windows: https://github.com/zaidkhan005/snapbridge/releases/tag/win-latest — download `SnapBridge-Windows.zip`, unzip it, and open `SnapBridge.exe`. The app starts in the notification area. If Windows Firewall asks, allow SnapBridge on private networks.
+- Android sender: https://github.com/zaidkhan005/snapbridge/releases/tag/android-latest — download `SnapBridge-Shutter.apk` and open it on the phone.
+- Android receiver: https://github.com/zaidkhan005/snapbridge/releases/tag/android-receiver-latest — download `SnapBridge-Receiver.apk` and open it on the phone or tablet.
+- iPhone / iPad sender: https://github.com/zaidkhan005/snapbridge/releases/tag/ios-shutter-latest — download `SnapBridge-Shutter-iOS.ipa`.
+- iPhone / iPad receiver: https://github.com/zaidkhan005/snapbridge/releases/tag/ios-receiver-latest — download `SnapBridge-Receiver-iOS.ipa`.
 
 The Mac app is ad-hoc signed and not notarized. If macOS blocks the first start, open System Settings > Privacy & Security and click Open Anyway.
 
-## In-app updates (version 1.6)
+The Windows app has no code signature, so SmartScreen may warn on the first start. Click `More info` and then `Run anyway`.
 
-Both apps keep themselves up to date from these two releases. Each app checks only its own release:
+The two iOS packages are unsigned IPAs (there is no Apple Developer certificate). Install them with a sideload tool such as AltStore, SideStore, or Sideloadly. The tool signs the app with your Apple ID. On the device, allow Camera access (sender) or Local Network and Photos access (receiver) when iOS asks.
 
-- The Mac app reads `release.json` from `mac-latest` and downloads `SnapBridge-macOS.zip`.
-- The Android app reads `release.json` from `android-latest` and downloads `SnapBridge-Shutter.apk`.
+## In-app updates
+
+The Mac, Android and Windows apps keep themselves up to date from their own releases. Each app checks only its own release:
+
+| App | Release tag | Package |
+| --- | --- | --- |
+| Mac receiver | `mac-latest` | `SnapBridge-macOS.zip` |
+| Android sender | `android-latest` | `SnapBridge-Shutter.apk` |
+| Android receiver | `android-receiver-latest` | `SnapBridge-Receiver.apk` |
+| Windows receiver | `win-latest` | `SnapBridge-Windows.zip` |
+
+The two iOS apps do not update themselves. Install the new IPA with your sideload tool when a newer version is on the release page.
 
 How it works:
 
-1. The build workflows write the commit SHA of the build into each package: `SnapBridgeBuildId` in the Mac app's `Info.plist` and the `build_id` string resource in the Android app. They also upload `version.txt` (same SHA) for older installs, and `release.json` with the version name (from `Info.plist` or `build.gradle.kts`), the build id, the package size, the package SHA-256, and the lines of `RELEASE_NOTES.txt` in that app's folder.
+1. The build workflows write the commit SHA of the build into each package: `SnapBridgeBuildId` in the Mac and iOS app's `Info.plist` and the `build_id` string resource in the Android apps. They also upload `version.txt` (same SHA) for older installs, and `release.json` with the version name, the build id, the package size, the package SHA-256, and the lines of `RELEASE_NOTES.txt` in that app's folder.
 2. Each app fetches `release.json` at launch, when it comes to the foreground, and every 2 minutes. The request has a short timeout. If GitHub cannot be reached, the app keeps working.
 3. When the version name in `release.json` is newer than the version inside the app, a full-screen update prompt covers the app. The prompt shows the version name and a "What is new" list from `RELEASE_NOTES.txt`, and has an `Update now` button that downloads the package and installs it. A rebuild with the same version name does not prompt, so not every commit forces an update.
    - **Mac:** the receiver stops and the menu items do nothing. The button downloads the zip, checks its size and SHA-256 against `release.json`, unzips it, checks its `SnapBridgeBuildId`, replaces `SnapBridge.app`, and opens the new app. If SnapBridge runs from a temporary location (App Translocation), the prompt asks you to move the app to Applications first.
-   - **Android:** discovery stops and the shutter does nothing. The button downloads the APK with a progress bar, checks its size and SHA-256 against `release.json`, and opens the Android installer. If Android asks for permission to install unknown apps, the prompt shows an `Install update` button to open the permission screen first. The update restarts the app when it is installed.
+   - **Android (sender and receiver):** the receiver or the camera stops and the main controls do nothing. The button downloads the APK with a progress bar, checks its size and SHA-256 against `release.json`, and opens the Android installer. If Android asks for permission to install unknown apps, the prompt shows an `Install update` button to open the permission screen first. The update restarts the app when it is installed.
+   - **Windows:** the app keeps running. The window shows a button with the new version name; it opens the `win-latest` release page in your browser so you can download the new zip.
 4. The app works again only after the new package is installed. Its version name then matches `release.json`.
 
-To release a new version, raise `CFBundleShortVersionString` in `mac-receiver/Sources/Info.plist` or `snapbridgeVersionName` in `android-shutter/app/build.gradle.kts`, and write the changes in that app's `RELEASE_NOTES.txt`.
+To release a new version, raise `CFBundleShortVersionString` in `mac-receiver/Sources/Info.plist`, `ios-shutter/project.yml` / `ios-receiver/project.yml` (`CFBundleShortVersionString`), `snapbridgeVersionName` in `android-shutter/app/build.gradle.kts` / `android-receiver/app/build.gradle.kts`, or `Version` in `windows-receiver/SnapBridgeWindows.csproj`, and write the changes in that app's `RELEASE_NOTES.txt`.
 
-Each app has its own release, so only the app that was rebuilt gets the prompt. A push that changes only `android-shutter/` prompts the Android app and not the Mac app. A push that changes only `mac-receiver/` prompts the Mac app and not the Android app. A push that changes both prompts both apps.
+Each app has its own release, so only the app that was rebuilt gets the prompt. A push that changes only `android-shutter/` prompts the Android sender and not the other apps.
 
 Local builds from source, and builds without the workflow properties, have the build id `dev`. They never show the update prompt. Installations of version 1.3 or older must be replaced by hand one time, because they compare commit SHAs and not version names.
 
 ## How it works
 
-1. The Mac app listens on `0.0.0.0:8765` and advertises `_snapbridge._tcp` with Bonjour. The service name is the Mac's computer name. A Bonjour TXT record carries `id` (a stable id for this Mac) and `name`.
-2. The Android app browses for `_snapbridge._tcp` with `NsdManager` on every resume. It resolves each Mac's current IP address and port, fills the `IP:Port` field, and turns the status pill green (`Connected: <Mac name>`).
-3. Tapping the shutter takes a photo in memory. The app applies CameraX's rotation value, scales the width down to 1600 px if needed, compresses to 85% JPEG, and posts it to `http://<mac-ip>:<port>/upload` with a 3-second timeout. Each request carries `X-SnapBridge-Device-Id`, `X-SnapBridge-Device-Name`, and `X-SnapBridge-Token` headers.
-4. The Mac app checks the token. It writes the bytes to `/tmp/snap_latest.jpg` and to a separate file in `/tmp/snapbridge_recent/`, writes both the `NSImage` and the file URL to the general pasteboard, and shows the floating thumbnail.
+All receivers and senders use the same network protocol:
+
+1. Every receiver listens on TCP port `8765` (HTTP) and advertises `_snapbridge._tcp` with Bonjour (Mac, iOS, Android NSD) or a small built-in Multicast DNS responder (Windows). The service name is the device name. A TXT record carries `app=snapbridge`, `id` (a stable 12-character id for this receiver) and `name` (the name shown in the sender).
+2. The sender browses for `_snapbridge._tcp` on every resume. It resolves each receiver's current address and port, fills in the `IP:Port` field, and turns the status pill green (`Connected: <receiver name>`). If several receivers are on the network, the sender keeps its saved choice. You can also type `IP:Port` by hand in the sender.
+3. Tapping the shutter takes a photo in memory. The app applies the camera rotation, scales the width down to 1600 px if needed, and compresses it to 85% JPEG.
+4. The sender posts the JPEG to `http://<receiver-ip>:<port>/upload` with a 3-second (Android) or 8-second (iOS) timeout. Each request carries `X-SnapBridge-Device-Id`, `X-SnapBridge-Device-Name`, and `X-SnapBridge-Token` headers.
+5. The receiver checks the token, saves the JPEG, copies it to the clipboard (Mac, Windows, iOS), and shows the new photo.
+
+What each receiver does with a photo:
+
+- **Mac:** writes `/tmp/snap_latest.jpg` and a file in `/tmp/snapbridge_recent/`, writes the image and file URL to the pasteboard, and shows a draggable floating thumbnail with a photo editor. See the Mac section below.
+- **Windows:** writes `%LOCALAPPDATA%\SnapBridge\latest.jpg` and a file in `%LOCALAPPDATA%\SnapBridge\recent\`, puts the image and the file on the clipboard, shows the photo in the window, and shows a tray notification.
+- **Android:** writes a file in the app's `recent` folder, adds the photo to `Pictures/SnapBridge` in the gallery (Android 10 and newer; on Android 8–9 it goes to the app's external Pictures folder), and shows it in the app.
+- **iPhone / iPad:** writes a file in the app's Documents folder and shows the photo and the sender name. It copies the image to the clipboard and adds the photo to your photo library when Photos access is allowed.
 
 ## Pairing (6-digit code)
 
-Port 8765 is not open to every device on the network. A phone must pair with this Mac one time.
+Port 8765 is not open to every device on the network. A sender must pair with each receiver one time.
 
-1. The Mac main window shows a 6-digit code in the `PAIRING` card. The menu bar also shows it as `Pairing code: <code>`. The code is saved in UserDefaults and survives restarts. `New code` makes a different code; phones that are already paired keep working.
-2. The first time the phone finds this Mac (or when you press the shutter before pairing), SnapBridge Shutter asks for the code. Type the 6 digits. The phone sends `POST /pair` with `X-SnapBridge-Pair-Code`, `X-SnapBridge-Device-Id`, and `X-SnapBridge-Device-Name`.
-3. When the code matches, the Mac returns a long random token. The phone saves it for that Mac and sends it as `X-SnapBridge-Token` with `/upload` and `/select`. Tokens are saved in UserDefaults on the Mac (up to 32 phones).
-4. A request without a valid token gets `401 Unauthorized`. If the Mac answers 401, the phone forgets its token and asks for the code again.
-5. A wrong code gets `401` with the text `Wrong pairing code`. The dialog shows `Wrong code. Check the code in the SnapBridge window on your Mac.`
+1. The receiver shows a 6-digit code: the Mac window and menu bar, the Windows window, the Android receiver screen, or the iOS receiver screen. The code is saved and survives restarts. `New code` makes a different code; senders that are already paired keep working.
+2. The first time a sender finds a receiver (or when you press the shutter before pairing), SnapBridge Shutter asks for the code. Type the 6 digits. The sender sends `POST /pair` with `X-SnapBridge-Pair-Code`, `X-SnapBridge-Device-Id`, and `X-SnapBridge-Device-Name`.
+3. When the code matches, the receiver returns a long random token. The sender saves it for that receiver and sends it as `X-SnapBridge-Token` with `/upload` and `/select`. Receivers keep up to 32 tokens.
+4. A request without a valid token gets `401 Unauthorized`. If the receiver answers 401, the sender forgets its token and asks for the code again.
+5. A wrong code gets `401` with the text `Wrong pairing code`. The sender shows `Wrong code. Check the code in the SnapBridge window on your receiver.`
 
-## Device selection (several Macs or phones on one network)
+## Device selection (several senders or receivers on one network)
 
-When more than one device runs SnapBridge on the same network, each app remembers which device is yours.
+When more than one SnapBridge device runs on the same network, each app remembers which device is yours.
 
-- **On the phone:** the `Devices` button next to the status pill opens a list of the Macs it finds, for example `Zaid's MacBook Pro (192.168.1.5:8765)`. The first time several Macs are found, the list opens by itself. Your choice is saved in `SharedPreferences` and reused after the app restarts. With only one Mac on the network, the app connects to it as before.
-- **Shared choice:** when you choose a Mac on the phone, the phone sends `POST /select` with its own id and name to that Mac. The Mac saves your phone as its chosen phone at once, so you do not need to choose it again in the Mac app window.
-- **On the Mac:** the `YOUR DEVICES` card in the main window shows `Your phone: <name>`, the Mac's own name (`This Mac: ...`), and a list of phones that have sent a photo or selected this Mac. You can pick another phone there or click `Clear`. The choice is saved in UserDefaults and survives restarts. Photos from any phone still arrive; the choice is only for convenience.
+- **On the sender:** the `Devices` button next to the status pill opens a list of the receivers it finds, for example `Zaid's MacBook Pro (192.168.1.5:8765)`. The first time several receivers are found, the list opens by itself. Your choice is saved and reused after the app restarts. With only one receiver on the network, the sender connects to it as before.
+- **Shared choice:** when you choose a receiver on the sender, the sender sends `POST /select` with its own id and name to that receiver. The receiver saves your sender as its chosen one at once, so you do not need to choose it again in the receiver window.
+- **On the receiver:** the `YOUR SENDERS` card shows `Chosen sender: <name>` and a list of senders that have sent a photo or selected this receiver. You can pick another sender there or click `Clear`. The choice is saved and survives restarts. Photos from any sender still arrive; the choice is only for convenience.
 
-## 1. Build and run `mac-receiver`
+## 1. Mac receiver (`mac-receiver`)
 
 Requirements: macOS 13 or newer and the Xcode Command Line Tools (`xcode-select --install`).
 
-### Option A: build a double-click app (recommended)
+### Build and run
+
+Option A: build a double-click app (recommended):
 
 ```bash
 cd mac-receiver
@@ -75,9 +120,7 @@ open SnapBridge.app
 
 The script builds the release binary and packs it as `mac-receiver/SnapBridge.app`. Run it again after changing the code; it replaces the app. If the script does not run, start it with `bash package-app.sh`.
 
-The app has only an ad-hoc signature. It is not notarized by Apple. If macOS blocks the first start, open System Settings > Privacy & Security and click Open Anyway, or run `open SnapBridge.app`.
-
-### Option B: build and run from Terminal
+Option B: build and run from Terminal:
 
 ```bash
 cd mac-receiver
@@ -85,32 +128,20 @@ swift build -c release
 swift run -c release
 ```
 
-To start the already-built binary without rebuilding:
-
-```bash
-./.build/release/SnapBridgeMac
-```
+To start the already-built binary without rebuilding: `./.build/release/SnapBridgeMac`.
 
 On the first run, allow Local Network access if macOS asks. Allow incoming connections in the firewall.
 
-### Mac app window
+### Mac app window and menu bar
 
-The app starts silently in the menu bar and does not open a window at launch. Choose `Open SnapBridge` in the menu bar icon (or click the app icon again) to show the main window. It shows:
-
-- Receiver status ("Receiver is on", port, Mac address).
-- Your devices (chosen phone and known phones, see above).
-- A `PAIRING` card with the 6-digit code and a `New code` button (see Pairing above).
-- Local Network Access status (allowed, denied, or unknown), with a button that opens System Settings and a Check again button.
-- An "Open SnapBridge at login" toggle. It uses `SMAppService` and may show a note when macOS needs approval.
-
-### Mac menu bar
+The app starts silently in the menu bar and does not open a window at launch. Choose `Open SnapBridge` in the menu bar icon (or click the app icon again) to show the main window. The window shows receiver status, your devices, the `PAIRING` card with the 6-digit code and a `New code` button, Local Network Access status, and an "Open SnapBridge at login" toggle.
 
 The camera icon in the menu bar contains:
 
 - `Open SnapBridge` (Cmd+O) — opens the main window.
 - `Edit Last Photo` (Cmd+E) — opens the photo editor for `/tmp/snap_latest.jpg`.
 - `Mac IP (en0): <ip>:8765` — the current IPv4 address, refreshed every 3 seconds and when the menu opens.
-- `Pairing code: <code>` — the code to type in the phone app.
+- `Pairing code: <code>` — the code to type in the sender app.
 - `Test Thumbnail` — shows the floating thumbnail with a sample image.
 - `Quit`.
 
@@ -127,11 +158,118 @@ The camera icon in the menu bar contains:
   - **Cut** keeps only the rectangular part you drag over the photo. Use full picture removes the cut.
   - The pulsing orange **HOLD + DRAG** card at the bottom shows the new picture (cut and brush strokes applied). A large arrow points right with the text INTO YOUR CHAT. Hold and drag the card into your chat; the app also copies the new picture to the clipboard and closes the editor when the drag ends. A plain click on the card copies the picture without closing the editor.
 
-### Optional local test
+## 2. Windows receiver (`windows-receiver`)
 
-With the Mac app running, this command sends a JPEG without using the phone:
+Requirements: Windows 10 or 11 (x64). The release zip contains one file, `SnapBridge.exe`, which includes the .NET runtime; nothing else needs to be installed.
 
-First pair the test phone with the 6-digit code from the Mac window:
+1. Unzip `SnapBridge-Windows.zip` and open `SnapBridge.exe`.
+2. If Windows Firewall asks, allow SnapBridge on private networks. Without this, senders cannot reach port 8765 or find the PC.
+3. The app starts in the notification area (camera icon). Double-click the icon, or right-click it and choose `Open SnapBridge`, to show the window. Closing the window hides it; the receiver keeps running. Right-click the icon and choose `Quit` to stop it.
+4. The window shows the receiver status (`Port 8765` and the PC's IPv4 addresses), the `PAIRING` card with the 6-digit code and `New code`, `YOUR SENDERS` with the chosen sender, `Choose` and `Clear`, and the last photo with `Copy again` and `Open folder`.
+5. When a photo arrives, the app saves it, copies the image and the file to the clipboard, shows it in the window, and shows a notification in the notification area.
+6. Photos are saved in `%LOCALAPPDATA%\SnapBridge\recent\`, and the newest one is also saved as `%LOCALAPPDATA%\SnapBridge\latest.jpg`. Old photos in the `recent` folder are removed at the next app start.
+7. The discovery app name is the PC name (`Environment.MachineName`). The Windows app uses a small built-in Multicast DNS responder with the Bonjour host name `snapbridge-<id>.local`.
+
+Build from source (needs the .NET 8 SDK on Windows):
+
+```bash
+dotnet build windows-receiver/SnapBridgeWindows.csproj -c Release
+dotnet publish windows-receiver/SnapBridgeWindows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o publish
+```
+
+## 3. Android receiver (`android-receiver`)
+
+Requirements to build: JDK 17, Android SDK Platform 35, Android Build-Tools 35.0.0, and `ANDROID_HOME` (or `ANDROID_SDK_ROOT`) set. The Gradle wrapper downloads Gradle 8.9 and the build plugins. The wrapper jar is shared with `android-shutter`: `gradlew` and `gradlew.bat` use the copy in `../android-shutter/gradle/wrapper/` when `android-receiver/gradle/wrapper/gradle-wrapper.jar` is not present.
+
+```bash
+cd android-receiver
+./gradlew assembleDebug
+./gradlew testDebugUnitTest
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+On Windows, use `gradlew.bat`.
+
+Using the app (version 1.0):
+
+1. Open SnapBridge Receiver and keep it on the screen. The app keeps the screen on while it is open.
+2. The top card shows `Receiver is on`, port `8765`, and the device's IPv4 addresses. The `PAIRING` card shows the 6-digit code; type it in the sender app.
+3. Photos from paired senders appear in `LAST PHOTO`, with the sender name and time. Each photo is saved to the app's `recent` folder and added to `Pictures/SnapBridge` in the gallery on Android 10 and newer (on Android 8–9 it goes to the app's external Pictures folder).
+4. `YOUR SENDERS` lists the senders that paired or sent a photo. Tap a row to choose that sender, or tap `Clear`.
+5. The app advertises `_snapbridge._tcp` with Android network discovery (NSD) and retries automatically if registration fails. Senders can always use the manual `IP:Port` fallback.
+6. Leaving the app stops the receiver. When you come back, it starts again.
+
+## 4. iPhone / iPad receiver (`ios-receiver`)
+
+Requirements to build: macOS with Xcode 15 or newer and XcodeGen (`brew install xcodegen`).
+
+```bash
+cd ios-receiver
+xcodegen generate
+open SnapBridgeReceiver.xcodeproj
+```
+
+Select your team under Signing & Capabilities, pick a connected iPhone or iPad, and press Run. The GitHub release contains an unsigned IPA for sideload tools.
+
+Using the app (version 1.0):
+
+1. Open SnapBridge Receiver and keep it on the screen. The screen stays on while the receiver is open. iOS pauses apps in the background, so the receiver stops when you leave the app and starts again when you return.
+2. Allow Local Network access when iOS asks; this is needed to advertise the receiver and receive photos.
+3. The status card shows `Receiver is on`, port `8765`, and the Wi-Fi address. Type the 6-digit code from `PAIRING` in the sender app. `New code` makes a different code; paired senders keep working.
+4. When a photo arrives, it appears in `LAST PHOTO` with the sender name and time. The app copies the image to the clipboard and adds the photo to your photo library when Photos add access is allowed. It also keeps a copy in the app's Documents folder.
+5. `YOUR SENDERS` lists senders that paired or sent a photo. Tap a row to choose a sender, or tap `Clear`.
+6. The receiver advertises `_snapbridge._tcp` with Bonjour, so senders on the same Wi-Fi find it without an IP address.
+
+## 5. Android sender (`android-shutter`)
+
+Requirements: JDK 17, Android SDK Platform 35, Android SDK Build-Tools 35.0.0, Android SDK Platform-Tools (`adb`), and `ANDROID_HOME` or `ANDROID_SDK_ROOT` set. The Gradle wrapper downloads Gradle 8.9.
+
+```bash
+cd android-shutter
+./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+On Windows, use `gradlew.bat assembleDebug`.
+
+Using the phone app (version 1.4):
+
+1. Connect the phone and the receiver to the same Wi-Fi network, **or** turn on the phone's Mobile Hotspot and join it from the receiver.
+2. Open SnapBridge Shutter and allow camera access.
+3. Wait for the top pill to turn green: `Connected: <receiver name>`. If several receivers are on the network, tap `Devices` (or the pill) and pick yours. The app remembers your choice. The app works with the Mac, Windows, Android and iOS receivers.
+4. Type the 6-digit code from the receiver screen when the `Pair with your Mac` dialog shows. The phone remembers the pairing, so this is needed one time per receiver. For a manual `IP:Port`, the code dialog shows when you press the shutter.
+5. Tap the large shutter button. A white flash confirms the capture. The indicator above the shutter shows `✓ Sent to Mac clipboard` on success, or a red error message on failure.
+6. Tap the preview to focus before taking a photo.
+
+Camera switch and zoom: the `Flip` button moves to the next camera (Back, other back cameras, Front). The row above the shutter has a slider, `-` and `+` buttons, and a zoom label such as `1.5×`. The captured photo uses the selected camera and zoom.
+
+Manual fallback: if discovery is blocked, type the receiver address and port (for example `192.168.1.5:8765`) into the field under the status pill, then tap `Use` or the keyboard's Done key. The value is saved. If discovery finds nothing, the saved manual value is used as a fallback.
+
+## 6. iPhone / iPad sender (`ios-shutter`)
+
+Requirements to build: macOS with Xcode 15 or newer and XcodeGen (`brew install xcodegen`).
+
+```bash
+cd ios-shutter
+xcodegen generate
+open SnapBridgeShutter.xcodeproj
+```
+
+Select your team under Signing & Capabilities, pick a connected iPhone or iPad, and press Run. The GitHub release contains an unsigned IPA for sideload tools.
+
+Using the app (version 1.0):
+
+1. Allow Camera access when iOS asks. Allow Local Network access too; it is needed to find receivers with Bonjour.
+2. Wait for the top pill to turn green: `Connected: <receiver name>`. Tap `Devices` (or the pill) to pick another receiver when several are on the network. The choice is saved.
+3. Type the 6-digit code from the receiver screen when `Pair with your receiver` shows. You need to do this one time per receiver. The app remembers the pairing.
+4. Tap the round shutter button. The screen flashes, and the photo is sent. The message above the shutter shows `✓ Sent to receiver`, or an error.
+5. `Flip` switches between the back and front camera.
+6. If discovery is blocked, type the receiver address and port (`192.168.1.5:8765`) in the field under the status pill and tap `Use`. A valid address switches to manual mode at once. Clear the field to return to automatic discovery.
+7. The iOS sender does not zoom; use the receiver or the phone's camera app if you need a different view. The app does not save photos to your library; it only sends them.
+
+## Local test without a phone
+
+With any receiver running on port 8765, pair a test sender with the 6-digit code from the receiver screen:
 
 ```bash
 TOKEN=$(curl -s -X POST \
@@ -155,7 +293,7 @@ curl -v -X POST \
   http://127.0.0.1:8765/upload
 ```
 
-To select this Mac from a test phone:
+To select this receiver from the test sender:
 
 ```bash
 curl -v -X POST \
@@ -166,74 +304,16 @@ curl -v -X POST \
   http://127.0.0.1:8765/select
 ```
 
-The server also accepts clients that send `Expect: 100-continue`. The body size limit is 25 MB. `/upload` and `/select` without a paired token return `401`; `/pair` with a wrong code returns `401`.
-
-## 2. Build and install `android-shutter`
-
-Requirements:
-
-- JDK 17
-- Android SDK Platform 35
-- Android SDK Build-Tools 35.0.0
-- Android SDK Platform-Tools (`adb`)
-- `ANDROID_HOME` or `ANDROID_SDK_ROOT` set to the Android SDK path
-
-The included Gradle wrapper downloads Gradle 8.9 and the project's build plugins.
-
-Build the debug APK:
-
-```bash
-cd android-shutter
-./gradlew assembleDebug
-```
-
-The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
-
-Install it on a connected phone with USB debugging enabled:
-
-```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-On Windows, use `gradlew.bat assembleDebug` instead of `./gradlew assembleDebug`.
-
-You can also build and install in one step:
-
-```bash
-./gradlew installDebug
-```
-
-## Using the phone app (version 1.4)
-
-1. Connect the phone and the Mac to the same Wi-Fi network, **or** turn on the phone's Mobile Hotspot and join it from the Mac.
-2. Start the Mac receiver.
-3. Open SnapBridge Shutter and allow camera access.
-4. Wait for the top pill to turn green: `Connected: <Mac name>`. If several Macs are on the network, tap `Devices` (or the pill) and pick your Mac. The app remembers your choice.
-5. Type the 6-digit code from the Mac window when the `Pair with your Mac` dialog shows. The phone remembers the pairing, so this is needed one time per Mac. For a manual `IP:Port`, the code dialog shows when you press the shutter.
-6. Tap the large shutter button. A white flash confirms the capture. The indicator above the shutter shows `✓ Sent to Mac clipboard` on success, or a red error message on failure.
-7. Tap the preview to focus before taking a photo.
-
-### Camera switch and zoom
-
-- The `Flip` button to the left of the shutter moves to the next camera on the phone: Back, then other back cameras, then Front. A message shows the camera name. The button is dim when the phone has only one camera.
-- The row above the shutter has a slider, `-` and `+` buttons, and a zoom label such as `1.5×`. The slider runs from 1.0x to the phone's maximum zoom. The row is dim when the camera has no zoom.
-- The captured photo uses the selected camera and zoom.
-
-### Manual fallback
-
-If discovery is blocked on the network, the app keeps an editable `IP:Port` field under the status pill.
-
-1. Read the Mac's address and port from the menu bar, for example `192.168.43.27:8765`.
-2. Type it into the field, or edit the auto-filled value.
-3. Tap `Use` or press the keyboard's Done key.
-
-The value is saved in `SharedPreferences` and reused after the app restarts. A valid edit selects manual mode at once. On the next resume, automatic discovery runs again and replaces the manual value when it finds the Mac. If discovery finds nothing, the saved manual value is used as a fallback.
+All receivers accept `Expect: 100-continue` and have a 25 MB body limit. `/upload` and `/select` without a paired token return `401`; `/pair` without a device id or with a wrong code returns `401`; `/upload` with a body that does not start with a JPEG marker returns `400`; a non-`image/jpeg` upload returns `415`; a missing `Content-Length` returns `411`; a wrong method returns `405`; an unknown path returns `404`. The device name in `X-SnapBridge-Device-Name` uses URL encoding; a `+` is read as a space.
 
 ## Network notes and troubleshooting
 
-- Hotspot mode: start the Android hotspot first, then join it from the Mac. The Mac receiver listens on all interfaces, so the phone finds it on the hotspot network. When the hotspot gives the Mac a new address, the next discovery fills the new address automatically.
-- Status stays on "Searching": make sure both devices are on the same network and that client isolation is off on the Wi-Fi router. Check that the Mac's Local Network permission is allowed in System Settings, and allow incoming connections in the firewall. Then use the manual `IP:Port` fallback.
-- Several Macs on one network: the phone lists all of them under `Devices`. The list marks the chosen Mac with a check mark. If your saved Mac is not on the network now, the app asks you to choose again.
+- Hotspot mode: start the phone hotspot first, then join it from the computer. Receivers listen on all interfaces, so the sender finds the receiver on the hotspot network. When the hotspot gives the computer a new address, the next discovery fills the new address automatically.
+- Status stays on "Searching": make sure both devices are on the same network and that client isolation is off on the Wi-Fi router. Check that Local Network permission is allowed (Mac: System Settings > Privacy & Security > Local Network; iPhone/iPad: Settings > SnapBridge > Local Network), and allow incoming connections in the firewall. Then use the manual `IP:Port` fallback.
+- Windows: if senders cannot connect, allow `SnapBridge.exe` on private networks in Windows Defender Firewall (Inbound rules for TCP 8765 and UDP 5353). If Bonjour discovery still does not work on your network, type the PC's `IP:Port` in the sender.
+- Several receivers on one network: the sender lists all of them under `Devices` and marks the chosen one with a check mark. If your saved receiver is not on the network now, the sender asks you to choose again.
+- Android receiver on a network with multicast blocked: automatic discovery may be off. Use the manual `IP:Port` in the sender.
+- iPhone / iPad receiver: keep the app in the foreground. iOS pauses network listeners in the background. If photos do not arrive, check Local Network permission and keep the screen on the receiver app.
 - `POST /upload` returns 404 or 405: use `POST` and the exact path `/upload`.
 - `POST /select` returns 400: send the `X-SnapBridge-Device-Id` header.
-- Security: a phone must pair with the 6-digit code before it can upload or select. The code and the tokens travel as plain HTTP headers on the local network, so use SnapBridge only on trusted networks. `New code` on the Mac does not remove paired phones. To remove all paired phones, delete the SnapBridge preferences (for example with `defaults delete com.snapbridge.mac`).
+- Security: a sender must pair with the 6-digit code before it can upload or select. The code and the tokens travel as plain HTTP headers on the local network, so use SnapBridge only on trusted networks. `New code` does not remove paired senders. On the Mac, to remove all paired senders, delete the SnapBridge preferences (for example with `defaults delete com.snapbridge.mac`). On the other receivers, paired senders are kept until you clear the app's data or reinstall it.
