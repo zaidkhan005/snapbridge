@@ -1,0 +1,85 @@
+name: Build SnapBridge Receiver for Android
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "android-receiver/**"
+      - ".github/workflows/build-android-receiver.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Build and test
+        working-directory: android-receiver
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug testDebugUnitTest --no-daemon --console=plain \
+            -PsnapbridgeBuildId="${GITHUB_SHA}" \
+            -PsnapbridgeVersionCode="${GITHUB_RUN_NUMBER}"
+
+      - name: Prepare APK
+        run: cp android-receiver/app/build/outputs/apk/debug/app-debug.apk android-receiver/SnapBridge-Receiver.apk
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd android-receiver
+          printf '%s\n' "${GITHUB_SHA}" > version.txt
+          VERSION=$(grep -m1 'val snapbridgeVersionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          export VERSION
+          python3 - <<'PY'
+          import hashlib, json, os
+          data = open("SnapBridge-Receiver.apk", "rb").read()
+          notes = [line.strip() for line in open("RELEASE_NOTES.txt", encoding="utf-8") if line.strip()]
+          info = {
+              "version": os.environ["VERSION"],
+              "buildId": os.environ["GITHUB_SHA"],
+              "size": len(data),
+              "sha256": hashlib.sha256(data).hexdigest(),
+              "notes": notes,
+          }
+          with open("release.json", "w", encoding="utf-8") as f:
+              f.write(json.dumps(info, indent=2) + "\n")
+          body = (
+              "Download SnapBridge-Receiver.apk and open it on your Android phone or tablet to "
+              "install. Allow install from this source if Android asks. SnapBridge Receiver "
+              "checks the android-receiver-latest release for a newer version and shows an "
+              "update prompt inside the app.\n\n"
+              f"What is new in {os.environ['VERSION']}:\n"
+              + "\n".join("- " + n for n in notes)
+              + "\n"
+          )
+          with open("release-notes.md", "w", encoding="utf-8") as f:
+              f.write(body)
+          PY
+          if gh release view android-receiver-latest >/dev/null 2>&1; then
+            gh release upload android-receiver-latest SnapBridge-Receiver.apk --clobber
+            gh release upload android-receiver-latest version.txt --clobber
+            gh release upload android-receiver-latest release.json --clobber
+            gh release edit android-receiver-latest --notes-file release-notes.md || true
+          else
+            gh release create android-receiver-latest SnapBridge-Receiver.apk version.txt release.json \
+              --title "SnapBridge Receiver for Android" \
+              --notes-file release-notes.md
+          fi
+
+      - name: Upload workflow artifact
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapBridge-Receiver-Android
+          path: android-receiver/SnapBridge-Receiver.apk
