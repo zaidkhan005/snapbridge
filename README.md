@@ -14,7 +14,7 @@ Ready-to-use packages are on the GitHub Releases page (the repo is public):
 
 The Mac app is ad-hoc signed and not notarized. If macOS blocks the first start, open System Settings > Privacy & Security and click Open Anyway.
 
-## In-app updates (version 1.4)
+## In-app updates (version 1.5)
 
 Both apps keep themselves up to date from these two releases. Each app checks only its own release:
 
@@ -95,7 +95,7 @@ On the first run, allow Local Network access if macOS asks. Allow incoming conne
 
 ### Mac app window
 
-The app opens a main window at launch. It shows:
+The app starts silently in the menu bar and does not open a window at launch. Choose `Open SnapBridge` in the menu bar icon (or click the app icon again) to show the main window. It shows:
 
 - Receiver status ("Receiver is on", port, Mac address).
 - Your devices (chosen phone and known phones, see above).
