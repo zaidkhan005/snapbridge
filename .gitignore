@@ -10,4 +10,33 @@ android-shutter/build/
 android-shutter/app/build/
 android-shutter/local.properties
 android-shutter/.idea/
+android-receiver/.gradle/
+android-receiver/build/
+android-receiver/app/build/
+android-receiver/SnapBridge-Receiver.apk
+android-receiver/gradle/wrapper/gradle-wrapper.jar
+android-receiver/.idea/
+android-receiver/.kotlin/
 *.iml
+
+# Windows / .NET
+windows-receiver/bin/
+windows-receiver/obj/
+windows-receiver/dist/
+windows-receiver/publish/
+windows-receiver/SnapBridge-Windows.zip
+
+# iOS / XcodeGen (generated during the build)
+ios-shutter/build/
+ios-shutter/SnapBridgeShutter.xcodeproj/
+ios-shutter/Sources/Info.plist
+ios-shutter/SnapBridge-Shutter-iOS.ipa
+ios-receiver/build/
+ios-receiver/SnapBridgeReceiver.xcodeproj/
+ios-receiver/Sources/Info.plist
+ios-receiver/SnapBridge-Receiver-iOS.ipa
+
+# Release files written by the workflows
+version.txt
+release.json
+release-notes.md
