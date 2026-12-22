@@ -1,0 +1,59 @@
+name: SnapBridgeShutter
+options:
+  bundleIdPrefix: com.snapbridge
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+targets:
+  SnapBridgeShutter:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.snapbridge.iosshutter
+        PRODUCT_NAME: SnapBridgeShutter
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        SNAPBUILD_ID: dev
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: SnapBridge Shutter
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        SnapBridgeBuildId: $(SNAPBUILD_ID)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        "UISupportedInterfaceOrientations~ipad":
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSCameraUsageDescription: SnapBridge Shutter uses the camera to take photos for your SnapBridge receivers.
+        NSLocalNetworkUsageDescription: SnapBridge Shutter finds SnapBridge receivers on your local network and sends photos to them.
+        NSBonjourServices:
+          - _snapbridge._tcp
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        ITSAppUsesNonExemptEncryption: false
+schemes:
+  SnapBridgeShutter:
+    build:
+      targets:
+        SnapBridgeShutter: all
+    run:
+      config: Debug
+    archive:
+      config: Release

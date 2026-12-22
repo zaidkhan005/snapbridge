@@ -1,0 +1,4 @@
+First release of SnapBridge Shutter for iPhone and iPad.
+Take photos with the front or back camera and send them to any SnapBridge receiver: Mac, Windows, Android or iPhone/iPad.
+Automatic discovery with Bonjour. You can also type the receiver IP:Port by hand.
+Pair with the 6-digit code one time per receiver.
