@@ -1,0 +1,4 @@
+First release of SnapBridge Receiver for Windows.
+Receive photos from SnapBridge Shutter (Android) and SnapBridge Receiver (iOS) on the same network.
+Pair with the 6-digit code. New photos are saved and copied to the clipboard.
+Automatic discovery works with Bonjour and with Android network discovery. You can also type the PC address by hand in the sender app.
