@@ -1,0 +1,17 @@
+name: Build SnapBridge Receiver for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "windows-receiver/**"
+      - ".github/workflows/build-windows.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
