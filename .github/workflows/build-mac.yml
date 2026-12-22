@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -76,7 +76,7 @@ jobs:
             gh release upload mac-latest release.json --clobber
             gh release edit mac-latest --notes-file release-notes.md || true
           else
-            gh release create mac-latest SnapBridge-macOS.zip version.txt release.json \
+            gh release upload mac-latest SnapBridge-macOS.zip \
               --title "SnapBridge for Mac" \
               --notes-file release-notes.md
           fi
