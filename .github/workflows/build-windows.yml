@@ -26,7 +26,7 @@ jobs:
           set -euo pipefail
           dotnet publish windows-receiver/SnapBridgeWindows.csproj -c Release -r win-x64 --self-contained true \
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none \
-            -p:InformationalVersion="${GITHUB_SHA}" \
+            -p:InformationalVersion="1.0.0+${GITHUB_SHA}" -p:IncludeSourceRevisionInInformationalVersion=false \
             -o publish
           mkdir -p windows-receiver/dist
           cp publish/SnapBridge.exe windows-receiver/dist/SnapBridge.exe
