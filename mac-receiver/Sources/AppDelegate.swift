@@ -68,10 +68,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         RunLoop.main.add(timer, forMode: .common)
         addressTimer = timer
 
-        // Show the main window so the user sees the status and permissions.
-        openWindow()
+        // Start silently in the menu bar. The window opens only from the
+        // menu bar icon, or when an update is required.
     }
 
+    /// Opens the window when the user clicks the app icon again.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {
             openWindow()
