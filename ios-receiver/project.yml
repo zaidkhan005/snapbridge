@@ -1,0 +1,59 @@
+name: SnapBridgeReceiver
+options:
+  bundleIdPrefix: com.snapbridge
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+targets:
+  SnapBridgeReceiver:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.snapbridge.iosreceiver
+        PRODUCT_NAME: SnapBridgeReceiver
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        SNAPBUILD_ID: dev
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: SnapBridge Receiver
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        SnapBridgeBuildId: $(SNAPBUILD_ID)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        "UISupportedInterfaceOrientations~ipad":
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: SnapBridge Receiver uses the local network to receive photos from SnapBridge sender apps.
+        NSBonjourServices:
+          - _snapbridge._tcp
+        NSPhotoLibraryAddUsageDescription: SnapBridge Receiver saves the photos you receive to your photo library.
+        ITSAppUsesNonExemptEncryption: false
+schemes:
+  SnapBridgeReceiver:
+    build:
+      targets:
+        SnapBridgeReceiver: all
+    run:
+      config: Debug
+    archive:
+      config: Release
