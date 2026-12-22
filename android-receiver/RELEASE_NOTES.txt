@@ -1,0 +1,4 @@
+First release of SnapBridge Receiver for Android.
+Receive photos from SnapBridge Shutter (Android and iOS) and SnapBridge Receiver (iOS) on the same network.
+Pair with the 6-digit code. Paired senders and the chosen sender stay saved.
+New photos are saved to Pictures/SnapBridge and shown on the screen.

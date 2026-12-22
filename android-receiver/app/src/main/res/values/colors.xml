@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="white">#FFFFFFFF</color>
+    <color name="black">#FF000000</color>
+
+    <color name="bg">#FF0B141A</color>
+    <color name="card">#FF13222C</color>
+    <color name="card_inset">#FF0F1E28</color>
+    <color name="text">#FFE6F1F5</color>
+    <color name="text_muted">#FF8FA6B2</color>
+    <color name="accent">#FF2DD4BF</color>
+    <color name="accent_dark">#FF06231F</color>
+    <color name="button">#FF1E3442</color>
+    <color name="good">#FF34D399</color>
+    <color name="bad">#FFF87171</color>
+
+    <color name="snap_green">#FF167A3A</color>
+    <color name="ic_launcher_background">#FF0E5A4A</color>
+</resources>

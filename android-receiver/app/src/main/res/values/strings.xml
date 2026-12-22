@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SnapBridge Receiver</string>
+
+    <string name="title">SnapBridge Receiver</string>
+    <string name="subtitle">Receive photos from SnapBridge shutter and receiver apps on the same network.</string>
+
+    <string name="status_on">Receiver is on</string>
+    <string name="status_off">Receiver is off</string>
+    <string name="status_detail">Port %1$d  •  %2$s</string>
+    <string name="status_error">Port %1$d: %2$s. Retrying every few seconds.</string>
+    <string name="status_discovery_off">%1$s  •  Automatic discovery is off</string>
+    <string name="no_address">no network address yet</string>
+
+    <string name="pairing_section">PAIRING</string>
+    <string name="pairing_hint">Type this 6-digit code in the sender app. Paired senders stay paired after a new code.</string>
+    <string name="new_code">New code</string>
+    <string name="pairing_code_description">Pairing code</string>
+
+    <string name="senders_section">YOUR SENDERS</string>
+    <string name="chosen_none">Chosen sender: none</string>
+    <string name="chosen_sender">Chosen sender: %1$s</string>
+    <string name="no_senders">No senders yet. Senders appear here after they pair.</string>
+    <string name="sender_row">%1$s  (%2$s)</string>
+    <string name="sender_selected">✓ %1$s  (%2$s)</string>
+    <string name="clear">Clear</string>
+
+    <string name="photo_section">LAST PHOTO</string>
+    <string name="no_photo_yet">No photo yet</string>
+    <string name="photo_hint">New photos appear here and are saved to Pictures/SnapBridge.</string>
+    <string name="from_sender">From %1$s</string>
+    <string name="received_at">Received at %1$s</string>
+    <string name="photo_received">Photo received from %1$s</string>
+    <string name="photo_description">Last received photo</string>
+
+    <string name="footer_hint">Keep SnapBridge open to receive photos. The newest photo is also saved to your gallery.</string>
+
+    <string name="update_title">Update required</string>
+    <string name="update_message">A new version of SnapBridge Receiver is on GitHub. Update now to keep using the app.</string>
+    <string name="update_message_version">Version %1$s of SnapBridge Receiver is on GitHub. Update now to keep using the app.</string>
+    <string name="update_error_verify">The update package did not pass the safety check. Try again.</string>
+    <string name="update_now">Update now</string>
+    <string name="update_downloading">Downloading update…</string>
+    <string name="update_install">Install update</string>
+    <string name="update_try_again">Try again</string>
+    <string name="update_allow_install_message">Allow SnapBridge Receiver to install apps. Then come back and tap Install update.</string>
+    <string name="update_waiting_install_message">Follow the Android prompt to install the update. Open SnapBridge Receiver again when it finishes.</string>
+    <string name="update_error_address">Could not build the download address.</string>
+    <string name="update_error_download">The download failed. Check your internet connection and try again.</string>
+    <string name="update_error_save">Could not save the update package. Try again.</string>
+    <string name="update_error_empty">The update package is empty. Try again.</string>
+    <string name="update_error_http">GitHub did not send the update package (HTTP %1$d). Try again.</string>
+    <string name="update_error_installer">Could not open the Android installer. Try again.</string>
+</resources>
