@@ -29,6 +29,43 @@ private enum EditorTool {
     case brush, crop
 }
 
+/// Caches the rendered pictures. The preview for the drag card is small.
+/// The full-size picture is made only when the user copies or drags it.
+private final class EditorOutputCache: ObservableObject {
+    private var previewKey = ""
+    private var previewImage: NSImage?
+    private var fullKey = ""
+    private var fullImage: NSImage?
+
+    private func key(strokes: [BrushStroke], crop: CGRect?) -> String {
+        let cropPart = crop.map { "\($0.minX),\($0.minY),\($0.width),\($0.height)" } ?? "full"
+        let last = strokes.last.map { "\($0.id.uuidString):\($0.points.count)" } ?? "none"
+        return "\(strokes.count):\(last):\(cropPart)"
+    }
+
+    func preview(image: NSImage, crop: CGRect?, strokes: [BrushStroke]) -> NSImage {
+        let k = key(strokes: strokes, crop: crop)
+        if k == previewKey, let previewImage {
+            return previewImage
+        }
+        let rendered = renderOutput(image: image, crop: crop, strokes: strokes, maxDimension: 480)
+        previewKey = k
+        previewImage = rendered
+        return rendered
+    }
+
+    func full(image: NSImage, crop: CGRect?, strokes: [BrushStroke]) -> NSImage {
+        let k = key(strokes: strokes, crop: crop)
+        if k == fullKey, let fullImage {
+            return fullImage
+        }
+        let rendered = renderOutput(image: image, crop: crop, strokes: strokes, maxDimension: nil)
+        fullKey = k
+        fullImage = rendered
+        return rendered
+    }
+}
+
 /// The photo editor window. It opens when the user clicks the floating thumbnail.
 struct PhotoEditorView: View {
     let image: NSImage
@@ -38,9 +75,9 @@ struct PhotoEditorView: View {
     @State private var brushColorIndex = 0
     @State private var brushSizeIndex = 1
     @State private var strokes: [BrushStroke] = []
-    @State private var currentStroke: BrushStroke?
     @State private var cropRect: CGRect?
     @State private var arrowShift = false
+    @StateObject private var outputCache = EditorOutputCache()
 
     private let outputFileURL = URL(fileURLWithPath: "/tmp/snap_cropped.jpg")
     private let brushSizes: [CGFloat] = [0.005, 0.010, 0.018]
@@ -72,11 +109,9 @@ struct PhotoEditorView: View {
     private var toolbar: some View {
         HStack(spacing: 10) {
             toolButton("Brush", systemName: "paintbrush.pointed.fill", selected: tool == .brush) {
-                finishStroke()
                 tool = .brush
             }
             toolButton("Cut", systemName: "crop", selected: tool == .crop) {
-                finishStroke()
                 tool = .crop
             }
 
@@ -113,8 +148,8 @@ struct PhotoEditorView: View {
                         } label: {
                             Circle()
                                 .fill(Color.primary.opacity(brushSizeIndex == index ? 0.9 : 0.45))
-                                .frame(width: 8 + CGFloat(index) * 5, height: 8 + CGFloat(index) * 5)
-                                .frame(width: 26, height: 26)
+                                .frame(width: 10 + CGFloat(index) * 5, height: 10 + CGFloat(index) * 5)
+                                .frame(width: 28, height: 28)
                                 .overlay(
                                     Circle().stroke(
                                         brushSizeIndex == index ? Color.accentColor : Color.clear,
@@ -145,7 +180,6 @@ struct PhotoEditorView: View {
 
             Button("Clear") {
                 strokes.removeAll()
-                currentStroke = nil
                 cropRect = nil
             }
             .disabled(strokes.isEmpty && cropRect == nil)
@@ -181,146 +215,17 @@ struct PhotoEditorView: View {
     // MARK: - Canvas
 
     private var canvas: some View {
-        GeometryReader { geo in
-            let container = CGRect(origin: .zero, size: geo.size)
-            let fitted = fitRect(imageSize: image.size, in: container)
-
-            ZStack(alignment: .topLeading) {
-                Color.black
-
-                Image(nsImage: image)
-                    .resizable()
-                    .frame(width: fitted.width, height: fitted.height)
-                    .position(x: fitted.midX, y: fitted.midY)
-
-                if let cropRect, let marked = viewRect(for: cropRect, in: fitted) {
-                    Path { path in
-                        path.addRect(container)
-                        path.addRect(marked)
-                    }
-                    .fill(Color.black.opacity(0.58), style: FillStyle(eoFill: true))
-
-                    Rectangle()
-                        .stroke(Color.white, lineWidth: 2)
-                        .frame(width: marked.width, height: marked.height)
-                        .position(x: marked.midX, y: marked.midY)
-                }
-
-                Canvas { context, _ in
-                    let all = strokes + (currentStroke.map { [$0] } ?? [])
-                    for stroke in all {
-                        guard let first = stroke.points.first else { continue }
-                        var path = Path()
-                        let start = pointInView(first, fitted: fitted)
-                        path.move(to: start)
-                        if stroke.points.count == 1 {
-                            path.addLine(to: CGPoint(x: start.x + 0.5, y: start.y))
-                        } else {
-                            for point in stroke.points.dropFirst() {
-                                path.addLine(to: pointInView(point, fitted: fitted))
-                            }
-                        }
-                        context.stroke(
-                            path,
-                            with: .color(Color(nsColor: stroke.color)),
-                            style: StrokeStyle(
-                                lineWidth: max(2, stroke.widthFraction * fitted.width),
-                                lineCap: .round,
-                                lineJoin: .round
-                            )
-                        )
-                    }
-                }
-                .allowsHitTesting(false)
-            }
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                    .onChanged { value in
-                        if tool == .brush {
-                            handleBrushDrag(value.location, fitted: fitted)
-                        } else {
-                            handleCropDrag(value.startLocation, value.location, fitted: fitted)
-                        }
-                    }
-                    .onEnded { value in
-                        if tool == .brush {
-                            handleBrushDrag(value.location, fitted: fitted)
-                            finishStroke()
-                        } else {
-                            handleCropDrag(value.startLocation, value.location, fitted: fitted)
-                        }
-                    }
-            )
-            .onHover { hovering in
-                if hovering {
-                    NSCursor.crosshair.push()
-                } else {
-                    NSCursor.pop()
-                }
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
-        )
-    }
-
-    private func handleBrushDrag(_ location: CGPoint, fitted: CGRect) {
-        guard fitted.width > 0, fitted.height > 0 else { return }
-        let clampedX = min(max(location.x, fitted.minX), fitted.maxX)
-        let clampedY = min(max(location.y, fitted.minY), fitted.maxY)
-        let normalized = CGPoint(
-            x: (clampedX - fitted.minX) / fitted.width,
-            y: (clampedY - fitted.minY) / fitted.height
-        )
-
-        if var stroke = currentStroke {
-            if let last = stroke.points.last {
-                let dx = normalized.x - last.x
-                let dy = normalized.y - last.y
-                if dx * dx + dy * dy < 0.000004 {
-                    return
-                }
-            }
-            stroke.points.append(normalized)
-            currentStroke = stroke
-        } else {
-            let color = brushColors.indices.contains(brushColorIndex)
+        DrawCanvas(
+            image: image,
+            tool: tool,
+            strokeColor: brushColors.indices.contains(brushColorIndex)
                 ? brushColors[brushColorIndex].color
-                : brushColors[0].color
-            let width = brushSizes.indices.contains(brushSizeIndex)
+                : brushColors[0].color,
+            strokeWidth: brushSizes.indices.contains(brushSizeIndex)
                 ? brushSizes[brushSizeIndex]
-                : brushSizes[0]
-            currentStroke = BrushStroke(points: [normalized], color: color, widthFraction: width)
-        }
-    }
-
-    private func finishStroke() {
-        if let stroke = currentStroke {
-            strokes.append(stroke)
-        }
-        currentStroke = nil
-    }
-
-    private func handleCropDrag(_ start: CGPoint, _ end: CGPoint, fitted: CGRect) {
-        let raw = CGRect(
-            x: min(start.x, end.x),
-            y: min(start.y, end.y),
-            width: abs(end.x - start.x),
-            height: abs(end.y - start.y)
-        ).intersection(fitted)
-
-        guard raw.width > 4, raw.height > 4, fitted.width > 0, fitted.height > 0 else {
-            cropRect = nil
-            return
-        }
-        cropRect = CGRect(
-            x: (raw.minX - fitted.minX) / fitted.width,
-            y: (raw.minY - fitted.minY) / fitted.height,
-            width: raw.width / fitted.width,
-            height: raw.height / fitted.height
+                : brushSizes[0],
+            strokes: $strokes,
+            cropRect: $cropRect
         )
     }
 
@@ -329,7 +234,7 @@ struct PhotoEditorView: View {
     private var footer: some View {
         HStack(alignment: .center, spacing: 14) {
             DragCard(
-                image: outputImage,
+                image: outputCache.preview(image: image, crop: cropRect, strokes: strokes),
                 onCopy: { copyOutput() },
                 onWillBeginDrag: { copyOutput() },
                 onDragEnded: { onClose() }
@@ -384,21 +289,24 @@ struct PhotoEditorView: View {
 
     // MARK: - Output
 
-    private var outputImage: NSImage {
-        renderOutput(image: image, crop: cropRect, strokes: strokes)
-    }
-
+    /// Size of the full-size output picture, without drawing it.
     private var outputPixelSize: (width: Int, height: Int) {
-        let out = outputImage
-        if let cg = out.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-            return (cg.width, cg.height)
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return (Int(image.size.width), Int(image.size.height))
         }
-        return (Int(out.size.width), Int(out.size.height))
+        if let crop = cropRect?.intersection(CGRect(x: 0, y: 0, width: 1, height: 1)) {
+            let width = Int((crop.width * CGFloat(cg.width)).rounded(.down))
+            let height = Int((crop.height * CGFloat(cg.height)).rounded(.down))
+            if width >= 8, height >= 8 {
+                return (width, height)
+            }
+        }
+        return (cg.width, cg.height)
     }
 
     /// Writes the new picture to disk and to the clipboard. On failure it copies the full picture.
     private func copyOutput() {
-        var out = outputImage
+        var out = outputCache.full(image: image, crop: cropRect, strokes: strokes)
         var data = jpegData(from: out)
         if data == nil {
             out = image
@@ -412,39 +320,198 @@ struct PhotoEditorView: View {
         pasteboard.clearContents()
         pasteboard.writeObjects([out, outputFileURL as NSURL])
     }
+}
 
-    // MARK: - Geometry helpers
+// MARK: - Drawing canvas
 
-    private func fitRect(imageSize: CGSize, in container: CGRect) -> CGRect {
-        guard imageSize.width > 0, imageSize.height > 0,
-              container.width > 0, container.height > 0 else {
-            return container
+/// The canvas owns the stroke in progress. Drag updates redraw only this view,
+/// so the toolbar and the output picture do not change for each mouse move.
+private struct DrawCanvas: View {
+    let image: NSImage
+    let tool: EditorTool
+    let strokeColor: NSColor
+    let strokeWidth: CGFloat
+    @Binding var strokes: [BrushStroke]
+    @Binding var cropRect: CGRect?
+
+    @State private var currentStroke: BrushStroke?
+
+    var body: some View {
+        GeometryReader { geo in
+            let container = CGRect(origin: .zero, size: geo.size)
+            let fitted = fittedRect(imageSize: image.size, in: container)
+
+            ZStack(alignment: .topLeading) {
+                Color.black
+
+                Image(nsImage: image)
+                    .resizable()
+                    .frame(width: fitted.width, height: fitted.height)
+                    .position(x: fitted.midX, y: fitted.midY)
+
+                if let cropRect, let marked = viewRect(for: cropRect, in: fitted) {
+                    Path { path in
+                        path.addRect(container)
+                        path.addRect(marked)
+                    }
+                    .fill(Color.black.opacity(0.58), style: FillStyle(eoFill: true))
+
+                    Rectangle()
+                        .stroke(Color.white, lineWidth: 2)
+                        .frame(width: marked.width, height: marked.height)
+                        .position(x: marked.midX, y: marked.midY)
+                }
+
+                Canvas { context, _ in
+                    let all = strokes + (currentStroke.map { [$0] } ?? [])
+                    for stroke in all {
+                        guard let first = stroke.points.first else { continue }
+                        var path = Path()
+                        let start = viewPoint(first, in: fitted)
+                        path.move(to: start)
+                        if stroke.points.count == 1 {
+                            path.addLine(to: CGPoint(x: start.x + 0.5, y: start.y))
+                        } else {
+                            for point in stroke.points.dropFirst() {
+                                path.addLine(to: viewPoint(point, in: fitted))
+                            }
+                        }
+                        context.stroke(
+                            path,
+                            with: .color(Color(nsColor: stroke.color)),
+                            style: StrokeStyle(
+                                lineWidth: max(2, stroke.widthFraction * fitted.width),
+                                lineCap: .round,
+                                lineJoin: .round
+                            )
+                        )
+                    }
+                }
+                .allowsHitTesting(false)
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                    .onChanged { value in
+                        if tool == .brush {
+                            handleBrushDrag(value.location, fitted: fitted)
+                        } else {
+                            handleCropDrag(value.startLocation, value.location, fitted: fitted)
+                        }
+                    }
+                    .onEnded { value in
+                        if tool == .brush {
+                            handleBrushDrag(value.location, fitted: fitted)
+                            finishStroke()
+                        } else {
+                            handleCropDrag(value.startLocation, value.location, fitted: fitted)
+                        }
+                    }
+            )
+            .onHover { hovering in
+                if hovering {
+                    NSCursor.crosshair.push()
+                } else {
+                    NSCursor.pop()
+                }
+            }
         }
-        let scale = min(container.width / imageSize.width, container.height / imageSize.height)
-        let size = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
-        return CGRect(
-            x: container.midX - size.width / 2,
-            y: container.midY - size.height / 2,
-            width: size.width,
-            height: size.height
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
         )
+        .onChange(of: tool) { _ in
+            finishStroke()
+        }
+        .onDisappear {
+            finishStroke()
+        }
     }
 
-    private func viewRect(for normalized: CGRect, in fitted: CGRect) -> CGRect? {
-        let rect = CGRect(
-            x: fitted.minX + normalized.minX * fitted.width,
-            y: fitted.minY + normalized.minY * fitted.height,
-            width: normalized.width * fitted.width,
-            height: normalized.height * fitted.height
+    private func handleBrushDrag(_ location: CGPoint, fitted: CGRect) {
+        guard fitted.width > 0, fitted.height > 0 else { return }
+        let clampedX = min(max(location.x, fitted.minX), fitted.maxX)
+        let clampedY = min(max(location.y, fitted.minY), fitted.maxY)
+        let normalized = CGPoint(
+            x: (clampedX - fitted.minX) / fitted.width,
+            y: (clampedY - fitted.minY) / fitted.height
         )
-        guard rect.width > 2, rect.height > 2 else { return nil }
-        return rect
+
+        if var stroke = currentStroke {
+            if let last = stroke.points.last {
+                let dx = normalized.x - last.x
+                let dy = normalized.y - last.y
+                if dx * dx + dy * dy < 0.000004 {
+                    return
+                }
+            }
+            stroke.points.append(normalized)
+            currentStroke = stroke
+        } else {
+            currentStroke = BrushStroke(points: [normalized], color: strokeColor, widthFraction: strokeWidth)
+        }
     }
 
-    private func pointInView(_ normalized: CGPoint, fitted: CGRect) -> CGPoint {
-        CGPoint(
-            x: fitted.minX + normalized.x * fitted.width,
-            y: fitted.minY + normalized.y * fitted.height
+    private func finishStroke() {
+        if let stroke = currentStroke {
+            strokes.append(stroke)
+        }
+        currentStroke = nil
+    }
+
+    private func handleCropDrag(_ start: CGPoint, _ end: CGPoint, fitted: CGRect) {
+        let raw = CGRect(
+            x: min(start.x, end.x),
+            y: min(start.y, end.y),
+            width: abs(end.x - start.x),
+            height: abs(end.y - start.y)
+        ).intersection(fitted)
+
+        guard raw.width > 4, raw.height > 4, fitted.width > 0, fitted.height > 0 else {
+            cropRect = nil
+            return
+        }
+        cropRect = CGRect(
+            x: (raw.minX - fitted.minX) / fitted.width,
+            y: (raw.minY - fitted.minY) / fitted.height,
+            width: raw.width / fitted.width,
+            height: raw.height / fitted.height
         )
     }
+}
+
+// MARK: - Geometry helpers
+
+private func fittedRect(imageSize: CGSize, in container: CGRect) -> CGRect {
+    guard imageSize.width > 0, imageSize.height > 0,
+          container.width > 0, container.height > 0 else {
+        return container
+    }
+    let scale = min(container.width / imageSize.width, container.height / imageSize.height)
+    let size = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
+    return CGRect(
+        x: container.midX - size.width / 2,
+        y: container.midY - size.height / 2,
+        width: size.width,
+        height: size.height
+    )
+}
+
+private func viewRect(for normalized: CGRect, in fitted: CGRect) -> CGRect? {
+    let rect = CGRect(
+        x: fitted.minX + normalized.minX * fitted.width,
+        y: fitted.minY + normalized.minY * fitted.height,
+        width: normalized.width * fitted.width,
+        height: normalized.height * fitted.height
+    )
+    guard rect.width > 2, rect.height > 2 else { return nil }
+    return rect
+}
+
+private func viewPoint(_ normalized: CGPoint, in fitted: CGRect) -> CGPoint {
+    CGPoint(
+        x: fitted.minX + normalized.x * fitted.width,
+        y: fitted.minY + normalized.y * fitted.height
+    )
 }

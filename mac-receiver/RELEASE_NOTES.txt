@@ -1,3 +1,4 @@
+The brush and the brush size buttons in the photo editor are faster. There is no delay while you draw.
 The app starts silently in the menu bar. The window opens only from the menu bar icon.
 Photos taken in a row now stack in a column of thumbnails.
 Pairing: the phone needs the 6-digit code from the SnapBridge window.
