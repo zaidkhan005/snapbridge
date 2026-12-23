@@ -1,5 +1,6 @@
-First release of SnapBridge Receiver for iPhone and iPad.
-Receive photos from SnapBridge Shutter (Android) and SnapBridge Receiver (iOS/iPadOS) on the same network.
-Pair with the 6-digit code. New photos appear on the screen, are copied to the clipboard and are saved to your photo library.
-Automatic discovery with Bonjour. You can also type the receiver IP:Port by hand in the sender app.
-Keep the app open to receive photos. iOS pauses apps in the background.
+Version 1.1: background receiving.
+Background listening is on by default. SnapBridge Receiver keeps running when you switch apps, so photos arrive while you use other apps, including SnapBridge Shutter on the same phone.
+A silent notice says when the receiver is listening in the background.
+New photos that arrive while you are in other apps pop up as a silent notification with the picture. Tap it to open the app and see the photo.
+Turn background listening off with the switch in the app. When it is off, keep the app open to receive photos.
+Allow notifications when iOS asks. Allow Local Network access and Photos access too.

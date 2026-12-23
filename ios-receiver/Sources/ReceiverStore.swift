@@ -36,8 +36,21 @@ enum ReceiverStore {
     private static let tokensKey = "paired_tokens"
     private static let sendersKey = "known_senders"
     private static let selectedKey = "selected_sender_id"
+    private static let backgroundKey = "background_listening"
     private static let maxTokens = 32
     private static let maxSenders = 12
+
+    // MARK: - Background listening
+
+    /// True when the receiver stays on while the user is in other apps.
+    static var backgroundListening: Bool {
+        if defaults.object(forKey: backgroundKey) == nil { return true }
+        return defaults.bool(forKey: backgroundKey)
+    }
+
+    static func setBackgroundListening(_ enabled: Bool) {
+        defaults.set(enabled, forKey: backgroundKey)
+    }
 
     // MARK: - Identity
 
