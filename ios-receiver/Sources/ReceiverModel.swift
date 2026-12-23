@@ -3,9 +3,12 @@ import Darwin
 import Foundation
 import Photos
 import UIKit
+import UserNotifications
 
 /// Receiver state: the listener, pairing code, senders and the last photo.
 /// Photos are saved to Documents, copied to the clipboard and added to Photos.
+/// With background listening on, the receiver stays on while the user is in
+/// other apps. New photos then arrive as a silent notification with the image.
 final class ReceiverModel: ObservableObject {
     @Published private(set) var isRunning = false
     @Published private(set) var pairingCode: String
@@ -16,11 +19,19 @@ final class ReceiverModel: ObservableObject {
     @Published private(set) var lastPhotoFrom = ""
     @Published private(set) var lastPhotoTime = ""
     @Published private(set) var photoNotice = ""
+    @Published private(set) var backgroundListening: Bool
+    @Published private(set) var notificationsAllowed = false
 
     private let server: HTTPServer
+    private let audioKeeper = SilentAudioKeeper()
     private var started = false
+    private var inForeground = true
+    private var askedNotifications = false
     private var addressTimer: Timer?
     private var noticeWork: DispatchWorkItem?
+
+    private static let listeningNoticeId = "snapbridge.listening"
+    private static let photoNoticeId = "snapbridge.photo"
 
     private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -33,6 +44,7 @@ final class ReceiverModel: ObservableObject {
         senders = ReceiverStore.knownSenders
         selectedSenderId = ReceiverStore.selectedSenderId
         addresses = Self.localIPv4Addresses()
+        backgroundListening = ReceiverStore.backgroundListening
         ReceiverStore.clearRecent()
 
         let server = HTTPServer()
@@ -57,12 +69,16 @@ final class ReceiverModel: ObservableObject {
             started = true
             server.start()
             isRunning = true
+            if backgroundListening {
+                prepareNotifications()
+            }
         }
-        UIApplication.shared.isIdleTimerDisabled = true
+        UIApplication.shared.isIdleTimerDisabled = inForeground
         refreshAddresses()
         if addressTimer == nil {
             let timer = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
-                self?.refreshAddresses()
+                guard let self, self.inForeground else { return }
+                self.refreshAddresses()
             }
             RunLoop.main.add(timer, forMode: .common)
             addressTimer = timer
@@ -76,14 +92,73 @@ final class ReceiverModel: ObservableObject {
             isRunning = false
         }
         UIApplication.shared.isIdleTimerDisabled = false
+        audioKeeper.stop()
         addressTimer?.invalidate()
         addressTimer = nil
+    }
+
+    /// The app is on screen again. Stop the silence and clear the notices.
+    func enterForeground() {
+        inForeground = true
+        audioKeeper.stop()
+        clearBackgroundNotices()
+        if isRunning {
+            UIApplication.shared.isIdleTimerDisabled = true
+        }
+    }
+
+    /// The app left the screen. With background listening on, the receiver
+    /// stays on and a silent notice says that it is listening.
+    func enterBackground() {
+        inForeground = false
+        UIApplication.shared.isIdleTimerDisabled = false
+        guard backgroundListening else {
+            stop()
+            return
+        }
+        if !started {
+            start()
+            inForeground = false
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
+        prepareNotifications()
+        audioKeeper.start()
+        postListeningNotice()
+    }
+
+    /// Turns background listening on or off. On: the receiver stays on in the
+    /// background. Off: the receiver stops when the app leaves the screen.
+    func setBackgroundListening(_ enabled: Bool) {
+        guard enabled != backgroundListening else { return }
+        backgroundListening = enabled
+        ReceiverStore.setBackgroundListening(enabled)
+        if enabled {
+            prepareNotifications()
+            if !inForeground {
+                if !started {
+                    start()
+                    inForeground = false
+                    UIApplication.shared.isIdleTimerDisabled = false
+                }
+                audioKeeper.start()
+                postListeningNotice()
+            }
+        } else {
+            audioKeeper.stop()
+            clearBackgroundNotices()
+            if !inForeground {
+                stop()
+            }
+        }
     }
 
     // MARK: - Pairing and senders
 
     func newCode() {
         pairingCode = ReceiverStore.newCode()
+        if !inForeground && backgroundListening {
+            postListeningNotice()
+        }
     }
 
     func selectSender(_ record: SenderRecord) {
@@ -116,7 +191,7 @@ final class ReceiverModel: ObservableObject {
               jpeg[jpeg.startIndex + 2] == 0xFF else {
             return false
         }
-        guard ReceiverStore.saveJpeg(jpeg) != nil else { return false }
+        guard let savedURL = ReceiverStore.saveJpeg(jpeg) else { return false }
         ReceiverStore.rememberSender(phone, selectIfNone: true)
         let senderName = phone.isValid ? phone.displayName : "a sender"
 
@@ -125,18 +200,24 @@ final class ReceiverModel: ObservableObject {
             let image = UIImage(data: jpeg)
             if let image {
                 self.lastPhoto = image
-                UIPasteboard.general.image = image
+                if self.inForeground {
+                    UIPasteboard.general.image = image
+                }
             }
             self.lastPhotoFrom = senderName
             self.lastPhotoTime = Self.timeFormatter.string(from: Date())
             self.refreshSenders()
-            self.photoNotice = "Photo received from \(senderName)"
-            self.noticeWork?.cancel()
-            let work = DispatchWorkItem { [weak self] in
-                self?.photoNotice = ""
+            if self.inForeground {
+                self.photoNotice = "Photo received from \(senderName)"
+                self.noticeWork?.cancel()
+                let work = DispatchWorkItem { [weak self] in
+                    self?.photoNotice = ""
+                }
+                self.noticeWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.2, execute: work)
+            } else {
+                self.postPhotoNotice(from: senderName, file: savedURL)
             }
-            self.noticeWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3.2, execute: work)
             self.saveToPhotos(jpeg)
         }
         return true
@@ -159,6 +240,60 @@ final class ReceiverModel: ObservableObject {
                 request.addResource(with: .photo, data: jpeg, options: nil)
             }, completionHandler: nil)
         }
+    }
+
+    // MARK: - Notifications (silent)
+
+    private func prepareNotifications() {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { [weak self] settings in
+            let allowed = settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
+            DispatchQueue.main.async {
+                self?.notificationsAllowed = allowed
+            }
+        }
+        guard !askedNotifications else { return }
+        askedNotifications = true
+        center.requestAuthorization(options: [.alert, .badge]) { [weak self] granted, _ in
+            DispatchQueue.main.async {
+                self?.notificationsAllowed = granted
+            }
+        }
+    }
+
+    /// A silent notice that says the receiver is still listening.
+    private func postListeningNotice() {
+        let content = UNMutableNotificationContent()
+        content.title = "SnapBridge Receiver is listening"
+        content.body = "Photos from your other apps arrive here. Pair code: \(pairingCode)"
+        content.sound = nil
+        content.threadIdentifier = "snapbridge"
+        let request = UNNotificationRequest(identifier: Self.listeningNoticeId, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    /// A silent notice with the photo, shown while another app is on screen.
+    private func postPhotoNotice(from sender: String, file: URL) {
+        let content = UNMutableNotificationContent()
+        content.title = "Photo received"
+        content.body = "From \(sender) — tap to open SnapBridge Receiver"
+        content.sound = nil
+        content.threadIdentifier = "snapbridge"
+        do {
+            let attachment = try UNNotificationAttachment(identifier: "photo", url: file, options: nil)
+            content.attachments = [attachment]
+        } catch {
+            NSLog("SnapBridge: could not attach the photo to the notice: %@", String(describing: error))
+        }
+        let request = UNNotificationRequest(identifier: Self.photoNoticeId, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    private func clearBackgroundNotices() {
+        let center = UNUserNotificationCenter.current()
+        let ids = [Self.listeningNoticeId, Self.photoNoticeId]
+        center.removeDeliveredNotifications(withIdentifiers: ids)
+        center.removePendingNotificationRequests(withIdentifiers: ids)
     }
 
     // MARK: - Network addresses
@@ -196,4 +331,3 @@ final class ReceiverModel: ObservableObject {
         return results
     }
 }
-
