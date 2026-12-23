@@ -33,7 +33,17 @@
     <string name="photo_received">Photo received from %1$s</string>
     <string name="photo_description">Last received photo</string>
 
-    <string name="footer_hint">Keep SnapBridge open to receive photos. The newest photo is also saved to your gallery.</string>
+    <string name="footer_hint">SnapBridge Receiver keeps listening in the background. Photos that arrive while you use other apps show as a silent notification. The newest photo is also saved to your gallery.</string>
+
+    <string name="channel_listening">Listening notice</string>
+    <string name="channel_listening_description">Shown while SnapBridge Receiver listens for photos in the background.</string>
+    <string name="channel_photos">Incoming photos</string>
+    <string name="channel_photos_description">Shows photos that arrive while you use other apps. No sound.</string>
+    <string name="notice_listening_title">SnapBridge Receiver is listening</string>
+    <string name="notice_listening_text">Port 8765  •  Pair code %1$s</string>
+    <string name="notice_stop">Stop</string>
+    <string name="notice_photo_title">Photo received</string>
+    <string name="notice_photo_text">From %1$s  •  Tap to open</string>
 
     <string name="update_title">Update required</string>
     <string name="update_message">A new version of SnapBridge Receiver is on GitHub. Update now to keep using the app.</string>

@@ -1,4 +1,5 @@
-First release of SnapBridge Receiver for Android.
-Receive photos from SnapBridge Shutter (Android and iOS) and SnapBridge Receiver (iOS) on the same network.
-Pair with the 6-digit code. Paired senders and the chosen sender stay saved.
-New photos are saved to Pictures/SnapBridge and shown on the screen.
+Version 1.1: background receiving.
+SnapBridge Receiver keeps listening in the background, so photos arrive while you use other apps, including SnapBridge Shutter on the same phone.
+A silent ongoing notice shows the receiver is listening. Tap Stop in the notice to turn it off.
+New photos that arrive while you are in other apps pop up as a silent notification with the picture. Tap the notice to open the app.
+Allow notifications when Android asks. On phones with strong battery saving, allow SnapBridge Receiver to run in the background.

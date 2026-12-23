@@ -9,7 +9,7 @@ val snapbridgeBuildId = providers.gradleProperty("snapbridgeBuildId")
     .orNull?.trim().orEmpty().ifEmpty { "dev" }
 val snapbridgeVersionCode = providers.gradleProperty("snapbridgeVersionCode")
     .orNull?.toIntOrNull() ?: 1
-val snapbridgeVersionName = "1.0"
+val snapbridgeVersionName = "1.1"
 
 android {
     namespace = "com.snapbridge.receiver"
