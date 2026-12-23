@@ -1,20 +1,18 @@
 package com.snapbridge.receiver
 
-import android.annotation.SuppressLint
-import android.content.ContentValues
+import android.Manifest
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
-import android.graphics.Color
-import android.net.nsd.NsdManager
-import android.net.nsd.NsdServiceInfo
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
-import android.provider.MediaStore
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -26,6 +24,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -33,19 +32,16 @@ import androidx.core.view.updateLayoutParams
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlin.math.roundToInt
 
-class MainActivity : ComponentActivity(), ReceiverHttpServer.Backend {
+class MainActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "SnapBridgeReceiver"
         const val PREFS_NAME = "snapbridge_receiver"
         const val PREF_REQUIRED_VERSION = "required_update_version"
-        const val NSD_RETRY_MS = 5000L
         const val INDICATOR_MS = 3200L
+        const val REQUEST_NOTIFICATIONS = 41
     }
 
     // Views
@@ -85,21 +81,11 @@ class MainActivity : ComponentActivity(), ReceiverHttpServer.Backend {
 
     // Receiver
     private lateinit var store: ReceiverStore
-    private lateinit var nsdManager: NsdManager
-    private lateinit var server: ReceiverHttpServer
-    private var registrationListener: NsdManager.RegistrationListener? = null
-    private var nsdActive = false
-    private var discoveryOk = false
-    private var multicastLock: WifiManager.MulticastLock? = null
+    private var service: ReceiverService? = null
+    private var bound = false
     private var latestPhotoFile: File? = null
     private var lastPhotoFrom = ""
     private var lastPhotoTime = ""
-
-    private val registerRetry = Runnable {
-        if (nsdActive && !discoveryOk && !isFinishing && !isDestroyed) {
-            registerService()
-        }
-    }
 
     private val indicatorHide = Runnable {
         indicator.animate().alpha(0f).setDuration(180).withEndAction {
@@ -107,26 +93,69 @@ class MainActivity : ComponentActivity(), ReceiverHttpServer.Backend {
         }.start()
     }
 
+    private val serviceListener = object : ReceiverService.Listener {
+        override fun onReceiverStateChanged() {
+            if (isFinishing || isDestroyed) return
+            renderStatus()
+        }
+
+        override fun onPhotoReceived(file: File, from: String, time: String) {
+            if (isFinishing || isDestroyed) return
+            latestPhotoFile = file
+            lastPhotoFrom = from
+            lastPhotoTime = time
+            renderLatestPhoto()
+            renderSenders()
+            showIndicator(getString(R.string.photo_received, from))
+        }
+    }
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            val connected = (binder as? ReceiverService.LocalBinder)?.service ?: return
+            service = connected
+            bound = true
+            connected.setListener(serviceListener)
+            connected.setActivityVisible(true)
+            renderAll()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            service = null
+            bound = false
+            renderStatus()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         setContentView(R.layout.activity_main)
 
         store = ReceiverStore(this)
-        nsdManager = getSystemService(Context.NSD_SERVICE) as NsdManager
-        server = ReceiverHttpServer(SnapBridgeProtocol.PORT, this) { message ->
-            Log.w(TAG, message)
-        }
 
         bindViews()
         setupInsets()
         setupControls()
         setupUpdateOverlay()
-        clearRecentPhotos()
+        requestNotificationPermission()
         renderAll()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        try {
+            bound = bindService(
+                Intent(this, ReceiverService::class.java),
+                connection,
+                Context.BIND_AUTO_CREATE
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not bind the receiver service", e)
+        }
     }
 
     override fun onResume() {
@@ -145,20 +174,31 @@ class MainActivity : ComponentActivity(), ReceiverHttpServer.Backend {
     }
 
     override fun onPause() {
-        stopReceiver()
         stopUpdateChecks()
         super.onPause()
+    }
+
+    override fun onStop() {
+        service?.setActivityVisible(false)
+        service?.setListener(null)
+        if (bound) {
+            try {
+                unbindService(connection)
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not unbind the receiver service", e)
+            }
+        }
+        bound = false
+        service = null
+        super.onStop()
     }
 
     override fun onDestroy() {
         stopUpdateChecks()
         updater.release()
         updateHandler.removeCallbacksAndMessages(null)
-        handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
-
-    private val handler = Handler(Looper.getMainLooper())
 
     /** Continues the update when the user comes back from the permission screen. */
     private fun onReturnedToApp() {
@@ -166,6 +206,24 @@ class MainActivity : ComponentActivity(), ReceiverHttpServer.Backend {
         if (!updater.updateRequired || !updater.hasPendingPackage()) return
         if (packageManager.canRequestPackageInstalls()) {
             updater.installPending()
+        }
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        try {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                REQUEST_NOTIFICATIONS
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not ask for the notification permission", e)
         }
     }
 
@@ -209,6 +267,7 @@ class MainActivity : ComponentActivity(), ReceiverHttpServer.Backend {
     private fun setupControls() {
         newCodeButton.setOnClickListener {
             pairingCode.text = store.newPairingCode()
+            service?.refreshOngoingNotification()
         }
         clearSenderButton.setOnClickListener {
             store.selectSenderById(null)
@@ -216,112 +275,47 @@ class MainActivity : ComponentActivity(), ReceiverHttpServer.Backend {
         }
     }
 
-    // ---------------------------------------------------------------------
-    // Receiver backend: called from server threads
-    // ---------------------------------------------------------------------
-
-    override fun pair(code: String): String? = store.pair(code)
-
-    override fun isPaired(token: String): Boolean = store.isPaired(token)
-
-    override fun selectSender(id: String, name: String): Boolean {
-        if (id.isBlank()) return false
-        store.selectSender(id, name)
-        runOnUiThread {
-            if (!isFinishing && !isDestroyed) renderSenders()
-        }
-        return true
+    private fun showIndicator(message: String) {
+        indicator.animate().cancel()
+        updateHandler.removeCallbacks(indicatorHide)
+        indicator.text = "✓ $message"
+        indicator.visibility = View.VISIBLE
+        indicator.alpha = 0f
+        indicator.animate().alpha(1f).setDuration(140).start()
+        updateHandler.postDelayed(indicatorHide, INDICATOR_MS)
     }
 
-    override fun receivePhoto(jpeg: ByteArray, id: String, name: String): Boolean {
-        val saved = savePhoto(jpeg) ?: return false
-        store.rememberSender(id, name, selectIfNone = true)
-        val display = name.trim().ifEmpty { "Phone" }
-        val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-        runOnUiThread {
-            if (isFinishing || isDestroyed) return@runOnUiThread
-            latestPhotoFile = saved
-            lastPhotoFrom = display
-            lastPhotoTime = time
-            renderLatestPhoto()
-            renderSenders()
-            showIndicator(getString(R.string.photo_received, display))
-        }
-        return true
-    }
-
-    // ---------------------------------------------------------------------
-    // Photo files
-    // ---------------------------------------------------------------------
-
-    private fun recentDirectory(): File = File(filesDir, "recent")
-
-    private fun clearRecentPhotos() {
+    private fun localIPv4Addresses(): List<String> {
+        val result = ArrayList<String>()
         try {
-            val dir = recentDirectory()
-            if (dir.exists()) {
-                for (file in dir.listFiles().orEmpty()) {
-                    try {
-                        file.delete()
-                    } catch (e: Exception) {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return result
+            for (ni in interfaces) {
+                if (!ni.isUp || ni.isLoopback) continue
+                for (address in ni.inetAddresses) {
+                    if (address is Inet4Address && !address.isLoopbackAddress && !address.isLinkLocalAddress) {
+                        val text = address.hostAddress ?: continue
+                        if (!result.contains(text)) result.add(text)
                     }
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Could not clear old photos", e)
+            Log.w(TAG, "Could not list network addresses", e)
         }
+        return result
     }
 
-    /** Saves the photo to app storage and to Pictures/SnapBridge on Android 10+. */
-    private fun savePhoto(jpeg: ByteArray): File? {
-        return try {
-            val dir = recentDirectory()
-            if (!dir.exists()) dir.mkdirs()
-            val stamp = System.currentTimeMillis()
-            val file = File(dir, "snap_$stamp.jpg")
-            file.writeBytes(jpeg)
-            try {
-                publishToGallery(jpeg, stamp)
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not add photo to the gallery", e)
-            }
-            file
-        } catch (e: Exception) {
-            Log.e(TAG, "Could not save photo", e)
-            null
-        }
+    // ---------------------------------------------------------------------
+    // Receiver service control
+    // ---------------------------------------------------------------------
+
+    private fun startReceiver() {
+        ReceiverService.start(this)
+        renderStatus()
     }
 
-    private fun publishToGallery(jpeg: ByteArray, stamp: Long) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, "snap_$stamp.jpg")
-                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                put(
-                    MediaStore.Images.Media.RELATIVE_PATH,
-                    Environment.DIRECTORY_PICTURES + "/SnapBridge"
-                )
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
-            val resolver = contentResolver
-            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return
-            try {
-                resolver.openOutputStream(uri)?.use { output -> output.write(jpeg) }
-                val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-                resolver.update(uri, done, null, null)
-            } catch (e: Exception) {
-                try {
-                    resolver.delete(uri, null, null)
-                } catch (ignored: Exception) {
-                }
-                throw e
-            }
-        } else {
-            val base = getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: return
-            val dir = File(base, "SnapBridge")
-            if (!dir.exists()) dir.mkdirs()
-            File(dir, "snap_$stamp.jpg").writeBytes(jpeg)
-        }
+    private fun stopReceiver() {
+        ReceiverService.stop(this)
+        renderStatus()
     }
 
     // ---------------------------------------------------------------------
@@ -405,7 +399,8 @@ class MainActivity : ComponentActivity(), ReceiverHttpServer.Backend {
     }
 
     private fun renderStatus() {
-        val running = server.isRunning
+        val svc = service
+        val running = svc?.isListening == true
         statusTitle.text = getString(if (running) R.string.status_on else R.string.status_off)
 
         val addresses = localIPv4Addresses()
@@ -415,10 +410,10 @@ class MainActivity : ComponentActivity(), ReceiverHttpServer.Backend {
             addresses.joinToString(", ")
         }
         var detail = getString(R.string.status_detail, SnapBridgeProtocol.PORT, addressText)
-        val error = server.lastError
-        if (!running && !error.isNullOrBlank()) {
+        val error = svc?.lastError
+        if (svc != null && !running && !error.isNullOrBlank()) {
             detail = getString(R.string.status_error, SnapBridgeProtocol.PORT, error)
-        } else if (running && !discoveryOk) {
+        } else if (running && svc?.isDiscoveryOk == false) {
             detail = getString(R.string.status_discovery_off, detail)
         }
         statusDetail.text = detail
@@ -429,160 +424,6 @@ class MainActivity : ComponentActivity(), ReceiverHttpServer.Backend {
                 ContextCompat.getColor(this, if (running) R.color.good else R.color.bad)
             )
         )
-    }
-
-    private fun showIndicator(message: String) {
-        indicator.animate().cancel()
-        handler.removeCallbacks(indicatorHide)
-        indicator.text = "✓ $message"
-        indicator.visibility = View.VISIBLE
-        indicator.alpha = 0f
-        indicator.animate().alpha(1f).setDuration(140).start()
-        handler.postDelayed(indicatorHide, INDICATOR_MS)
-    }
-
-    private fun localIPv4Addresses(): List<String> {
-        val result = ArrayList<String>()
-        try {
-            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return result
-            for (ni in interfaces) {
-                if (!ni.isUp || ni.isLoopback) continue
-                for (address in ni.inetAddresses) {
-                    if (address is Inet4Address && !address.isLoopbackAddress && !address.isLinkLocalAddress) {
-                        val text = address.hostAddress ?: continue
-                        if (!result.contains(text)) result.add(text)
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not list network addresses", e)
-        }
-        return result
-    }
-
-    // ---------------------------------------------------------------------
-    // Receiver start and stop, Bonjour via Android NSD
-    // ---------------------------------------------------------------------
-
-    private fun startReceiver() {
-        try {
-            server.start()
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not start receiver", e)
-        }
-        registerService()
-        acquireMulticastLock()
-        renderStatus()
-    }
-
-    private fun stopReceiver() {
-        handler.removeCallbacks(registerRetry)
-        nsdActive = false
-        stopRegistration()
-        discoveryOk = false
-        releaseMulticastLock()
-        try {
-            server.stop()
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not stop receiver", e)
-        }
-    }
-
-    private fun deviceName(): String {
-        val model = Build.MODEL?.trim().orEmpty()
-        return if (model.isEmpty()) "Android device" else model
-    }
-
-    private fun registerService() {
-        stopRegistration()
-        nsdActive = true
-
-        val name = deviceName()
-        val info = NsdServiceInfo().apply {
-            serviceName = if (name.length > 48) name.substring(0, 48) else name
-            serviceType = SnapBridgeProtocol.SERVICE_TYPE
-            port = SnapBridgeProtocol.PORT
-            try {
-                setAttribute("app", "snapbridge")
-                setAttribute("id", store.deviceId)
-                setAttribute("name", name)
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not add NSD attributes", e)
-            }
-        }
-
-        val listener = object : NsdManager.RegistrationListener {
-            override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {
-                discoveryOk = true
-                postStatus()
-            }
-
-            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                Log.w(TAG, "NSD registration failed: $errorCode")
-                discoveryOk = false
-                postStatus()
-                handler.removeCallbacks(registerRetry)
-                handler.postDelayed(registerRetry, NSD_RETRY_MS)
-            }
-
-            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) = Unit
-
-            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
-        }
-
-        registrationListener = listener
-        try {
-            nsdManager.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not register NSD service", e)
-            registrationListener = null
-            discoveryOk = false
-            postStatus()
-            handler.removeCallbacks(registerRetry)
-            handler.postDelayed(registerRetry, NSD_RETRY_MS)
-        }
-    }
-
-    private fun stopRegistration() {
-        val listener = registrationListener
-        registrationListener = null
-        if (listener != null) {
-            try {
-                nsdManager.unregisterService(listener)
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not unregister NSD service", e)
-            }
-        }
-    }
-
-    private fun postStatus() {
-        runOnUiThread {
-            if (!isFinishing && !isDestroyed) renderStatus()
-        }
-    }
-
-    @SuppressLint("WakelockTimeout")
-    private fun acquireMulticastLock() {
-        releaseMulticastLock()
-        try {
-            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            val lock = wifi.createMulticastLock("snapbridge-receiver")
-            lock.setReferenceCounted(false)
-            lock.acquire()
-            multicastLock = lock
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not acquire multicast lock", e)
-        }
-    }
-
-    private fun releaseMulticastLock() {
-        val lock = multicastLock ?: return
-        multicastLock = null
-        try {
-            if (lock.isHeld) lock.release()
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not release multicast lock", e)
-        }
     }
 
     // ---------------------------------------------------------------------
