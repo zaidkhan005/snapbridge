@@ -28,7 +28,7 @@ struct ContentView: View {
                     pairingCard
                     sendersCard
                     photoCard
-                    Text("Keep SnapBridge open to receive photos. The newest photo is also saved to your photo library.")
+                    Text("Photos are saved to your photo library. With background listening on, SnapBridge Receiver keeps running when you switch apps.")
                         .font(.system(size: 12))
                         .foregroundColor(Palette.muted)
                         .multilineTextAlignment(.center)
@@ -41,13 +41,17 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .onAppear { model.start() }
+        .onAppear {
+            model.start()
+            model.enterForeground()
+        }
         .onDisappear { model.stop() }
         .onChange(of: scenePhase) { phase in
             if phase == .active {
                 model.start()
+                model.enterForeground()
             } else if phase == .background {
-                model.stop()
+                model.enterBackground()
             }
         }
     }
@@ -84,6 +88,43 @@ struct ContentView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
+            }
+            backgroundRow
+        }
+    }
+
+    // MARK: - Background listening
+
+    private var backgroundRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider()
+                .background(Palette.muted.opacity(0.25))
+                .padding(.top, 12)
+            Toggle(isOn: Binding(
+                get: { model.backgroundListening },
+                set: { model.setBackgroundListening($0) }
+            )) {
+                Text("Keep listening in the background")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(Palette.text)
+            }
+            .tint(Palette.accent)
+            if model.backgroundListening {
+                Text("Listening notice is on. When you use other apps, SnapBridge stays on and new photos pop up as silent notifications with the picture.")
+                    .font(.system(size: 12))
+                    .foregroundColor(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !model.notificationsAllowed {
+                    Text("Notifications are off for SnapBridge. Allow them in Settings so photos can pop up. The receiver still saves every photo.")
+                        .font(.system(size: 12))
+                        .foregroundColor(Palette.bad)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                Text("Background listening is off. The receiver stops when SnapBridge leaves the screen.")
+                    .font(.system(size: 12))
+                    .foregroundColor(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
