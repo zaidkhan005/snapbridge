@@ -48,15 +48,34 @@ class ReceiverService : Service(), ReceiverHttpServer.Backend {
         val service: ReceiverService get() = this@ReceiverService
     }
 
-    private companion object {
-        const val TAG = "SnapBridgeReceiver"
-        const val ACTION_START = "com.snapbridge.receiver.action.START"
-        const val ACTION_STOP = "com.snapbridge.receiver.action.STOP"
-        const val CHANNEL_ONGOING = "snapbridge_listening"
-        const val CHANNEL_PHOTOS = "snapbridge_photos"
-        const val NOTIF_ONGOING = 8765
-        const val NOTIF_PHOTO = 8766
-        const val NSD_RETRY_MS = 5000L
+    companion object {
+        private const val TAG = "SnapBridgeReceiver"
+        private const val ACTION_START = "com.snapbridge.receiver.action.START"
+        private const val ACTION_STOP = "com.snapbridge.receiver.action.STOP"
+        private const val CHANNEL_ONGOING = "snapbridge_listening"
+        private const val CHANNEL_PHOTOS = "snapbridge_photos"
+        private const val NOTIF_ONGOING = 8765
+        private const val NOTIF_PHOTO = 8766
+        private const val NSD_RETRY_MS = 5000L
+
+        /** Starts the receiver as a foreground service. */
+        fun start(context: Context) {
+            val intent = Intent(context, ReceiverService::class.java).setAction(ACTION_START)
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not start receiver service", e)
+            }
+        }
+
+        /** Stops listening and removes the ongoing notice. */
+        fun stop(context: Context) {
+            try {
+                context.startService(Intent(context, ReceiverService::class.java).setAction(ACTION_STOP))
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not stop receiver service", e)
+            }
+        }
     }
 
     private val binder = LocalBinder()
