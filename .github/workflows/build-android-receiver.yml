@@ -58,7 +58,9 @@ jobs:
               "Download SnapBridge-Receiver.apk and open it on your Android phone or tablet to "
               "install. Allow install from this source if Android asks. SnapBridge Receiver "
               "checks the android-receiver-latest release for a newer version and shows an "
-              "update prompt inside the app.\n\n"
+              "update prompt inside the app. The receiver runs in the background with a silent "
+              "ongoing notice, and new photos pop up as silent notifications with the picture. "
+              "Allow notifications when Android asks.\n\n"
               f"What is new in {os.environ['VERSION']}:\n"
               + "\n".join("- " + n for n in notes)
               + "\n"
