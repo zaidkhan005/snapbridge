@@ -19,7 +19,7 @@ All apps speak the same protocol, so any sender works with any receiver:
 | iPhone / iPad (SnapBridge Shutter) | yes | yes | yes | yes |
 
 - The Mac and Windows receivers run in the background (menu bar / notification area) and always listen.
-- The Android and iOS receivers listen while their app is open. iOS and Android pause apps in the background, so keep the receiver app on the screen.
+- The Android and iOS receivers also listen in the background. The Android receiver runs a foreground service with a silent ongoing notice. The iOS receiver uses background audio mode with a silent notice. Photos that arrive while you use other apps pop up as a silent notification with the picture. You can turn background listening on or off in the iOS app; tap Stop in the Android notice to stop the receiver.
 - Every receiver shows a 6-digit pairing code. A sender pairs with each receiver one time.
 - Received photos are saved on every receiver. They are also copied to the clipboard on Mac, Windows and iOS (not on the Android receiver).
 
@@ -38,7 +38,7 @@ The Mac app is ad-hoc signed and not notarized. If macOS blocks the first start,
 
 The Windows app has no code signature, so SmartScreen may warn on the first start. Click `More info` and then `Run anyway`.
 
-The two iOS packages are unsigned IPAs (there is no Apple Developer certificate). Install them with a sideload tool such as AltStore, SideStore, or Sideloadly. The tool signs the app with your Apple ID. On the device, allow Camera access (sender) or Local Network and Photos access (receiver) when iOS asks.
+The two iOS packages are unsigned IPAs (there is no Apple Developer certificate). Install them with a sideload tool such as AltStore, SideStore, or Sideloadly. The tool signs the app with your Apple ID. On the device, allow Camera access (sender) or Local Network, Notifications and Photos access (receiver) when iOS asks.
 
 ## In-app updates
 
@@ -83,8 +83,8 @@ What each receiver does with a photo:
 
 - **Mac:** writes `/tmp/snap_latest.jpg` and a file in `/tmp/snapbridge_recent/`, writes the image and file URL to the pasteboard, and shows a draggable floating thumbnail with a photo editor. See the Mac section below.
 - **Windows:** writes `%LOCALAPPDATA%\SnapBridge\latest.jpg` and a file in `%LOCALAPPDATA%\SnapBridge\recent\`, puts the image and the file on the clipboard, shows the photo in the window, and shows a tray notification.
-- **Android:** writes a file in the app's `recent` folder, adds the photo to `Pictures/SnapBridge` in the gallery (Android 10 and newer; on Android 8–9 it goes to the app's external Pictures folder), and shows it in the app.
-- **iPhone / iPad:** writes a file in the app's Documents folder and shows the photo and the sender name. It copies the image to the clipboard and adds the photo to your photo library when Photos access is allowed.
+- **Android:** writes a file in the app's `recent` folder, adds the photo to `Pictures/SnapBridge` in the gallery (Android 10 and newer; on Android 8–9 it goes to the app's external Pictures folder), shows it in the app, and shows a silent notification with the picture when the app is not on screen.
+- **iPhone / iPad:** writes a file in the app's Documents folder and shows the photo and the sender name. It copies the image to the clipboard and adds the photo to your photo library when Photos access is allowed. When the app is in the background, the photo pops up as a silent notification with the picture.
 
 ## Pairing (6-digit code)
 
@@ -190,14 +190,15 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 On Windows, use `gradlew.bat`.
 
-Using the app (version 1.0):
+Using the app (version 1.1):
 
-1. Open SnapBridge Receiver and keep it on the screen. The app keeps the screen on while it is open.
-2. The top card shows `Receiver is on`, port `8765`, and the device's IPv4 addresses. The `PAIRING` card shows the 6-digit code; type it in the sender app.
-3. Photos from paired senders appear in `LAST PHOTO`, with the sender name and time. Each photo is saved to the app's `recent` folder and added to `Pictures/SnapBridge` in the gallery on Android 10 and newer (on Android 8–9 it goes to the app's external Pictures folder).
-4. `YOUR SENDERS` lists the senders that paired or sent a photo. Tap a row to choose that sender, or tap `Clear`.
-5. The app advertises `_snapbridge._tcp` with Android network discovery (NSD) and retries automatically if registration fails. Senders can always use the manual `IP:Port` fallback.
-6. Leaving the app stops the receiver. When you come back, it starts again.
+1. Open SnapBridge Receiver. It starts a foreground service and shows a silent ongoing notice, `SnapBridge Receiver is listening`, with the pair code. The receiver stays on when you switch to other apps, including SnapBridge Shutter on the same phone. Tap `Stop` in the notice to stop the receiver; it starts again the next time you open the app.
+2. Allow the notification permission when Android asks (Android 13 and newer). Without it, photos still arrive and are saved, but no notice is shown.
+3. The top card shows `Receiver is on`, port `8765`, and the device's IPv4 addresses. The `PAIRING` card shows the 6-digit code; type it in the sender app.
+4. Photos from paired senders appear in `LAST PHOTO`, with the sender name and time. When the app is not on screen, each new photo pops up as a silent notification with the picture; tap it to open the app. Each photo is saved to the app's `recent` folder and added to `Pictures/SnapBridge` in the gallery on Android 10 and newer (on Android 8–9 it goes to the app's external Pictures folder).
+5. `YOUR SENDERS` lists the senders that paired or sent a photo. Tap a row to choose that sender, or tap `Clear`.
+6. The app advertises `_snapbridge._tcp` with Android network discovery (NSD) and retries automatically if registration fails. Senders can always use the manual `IP:Port` fallback.
+7. Phones with strong battery saving may stop background services. Allow SnapBridge Receiver to run in the background in the phone's battery settings if the receiver stops.
 
 ## 4. iPhone / iPad receiver (`ios-receiver`)
 
@@ -211,14 +212,16 @@ open SnapBridgeReceiver.xcodeproj
 
 Select your team under Signing & Capabilities, pick a connected iPhone or iPad, and press Run. The GitHub release contains an unsigned IPA for sideload tools.
 
-Using the app (version 1.0):
+Using the app (version 1.1):
 
-1. Open SnapBridge Receiver and keep it on the screen. The screen stays on while the receiver is open. iOS pauses apps in the background, so the receiver stops when you leave the app and starts again when you return.
-2. Allow Local Network access when iOS asks; this is needed to advertise the receiver and receive photos.
+1. Open SnapBridge Receiver. `Keep listening in the background` is on by default. The receiver then stays on when you switch to other apps, including SnapBridge Shutter on the same phone. iOS shows a silent notice, `SnapBridge Receiver is listening`, while the app is in the background. Turn the switch off to stop the receiver when you leave the app.
+2. Allow Local Network access, Notifications and Photos add access when iOS asks. Notifications let photos pop up while you use other apps; without them, photos still arrive and are saved.
 3. The status card shows `Receiver is on`, port `8765`, and the Wi-Fi address. Type the 6-digit code from `PAIRING` in the sender app. `New code` makes a different code; paired senders keep working.
 4. When a photo arrives, it appears in `LAST PHOTO` with the sender name and time. The app copies the image to the clipboard and adds the photo to your photo library when Photos add access is allowed. It also keeps a copy in the app's Documents folder.
 5. `YOUR SENDERS` lists senders that paired or sent a photo. Tap a row to choose a sender, or tap `Clear`.
 6. The receiver advertises `_snapbridge._tcp` with Bonjour, so senders on the same Wi-Fi find it without an IP address.
+7. When the app is not on screen, each new photo pops up as a silent notification with the picture. Tap it to open the app.
+8. Background listening uses silent audio playback, which keeps the app running in the background. Nothing is audible.
 
 ## 5. Android sender (`android-shutter`)
 
@@ -313,7 +316,7 @@ All receivers accept `Expect: 100-continue` and have a 25 MB body limit. `/uploa
 - Windows: if senders cannot connect, allow `SnapBridge.exe` on private networks in Windows Defender Firewall (Inbound rules for TCP 8765 and UDP 5353). If Bonjour discovery still does not work on your network, type the PC's `IP:Port` in the sender.
 - Several receivers on one network: the sender lists all of them under `Devices` and marks the chosen one with a check mark. If your saved receiver is not on the network now, the sender asks you to choose again.
 - Android receiver on a network with multicast blocked: automatic discovery may be off. Use the manual `IP:Port` in the sender.
-- iPhone / iPad receiver: keep the app in the foreground. iOS pauses network listeners in the background. If photos do not arrive, check Local Network permission and keep the screen on the receiver app.
+- iPhone / iPad receiver: keep `Keep listening in the background` on and allow Notifications, or keep the app on screen. If photos do not arrive, check Local Network permission. If the phone was locked for a long time and the app was unloaded, open the app again. Android receiver: allow notifications and background running in the battery settings.
 - `POST /upload` returns 404 or 405: use `POST` and the exact path `/upload`.
 - `POST /select` returns 400: send the `X-SnapBridge-Device-Id` header.
 - Security: a sender must pair with the 6-digit code before it can upload or select. The code and the tokens travel as plain HTTP headers on the local network, so use SnapBridge only on trusted networks. `New code` does not remove paired senders. On the Mac, to remove all paired senders, delete the SnapBridge preferences (for example with `defaults delete com.snapbridge.mac`). On the other receivers, paired senders are kept until you clear the app's data or reinstall it.
