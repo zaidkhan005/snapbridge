@@ -12,6 +12,8 @@
     <string name="status_choose_mac">Choose your Mac (%1$d found)</string>
 
     <string name="choose_device">Devices</string>
+    <string name="probe_receiver">SnapBridge receiver</string>
+    <string name="probe_local_receiver">SnapBridge receiver on this phone</string>
     <string name="choose_device_title">Choose your Mac</string>
     <string name="selected_device">Selected %1$s</string>
     <string name="no_devices_found">No Macs found yet</string>
