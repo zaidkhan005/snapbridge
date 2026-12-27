@@ -1,3 +1,4 @@
+Version 1.2: new app logo (a teal square with a white camera).
 Version 1.1: background receiving.
 Background listening is on by default. SnapBridge Receiver keeps running when you switch apps, so photos arrive while you use other apps, including SnapBridge Shutter on the same phone.
 A silent notice says when the receiver is listening in the background.

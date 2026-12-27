@@ -1,3 +1,4 @@
+Version 1.2: new app logo (a teal square with a white camera).
 Version 1.1: automatic network switching.
 The sender finds the receiver again when you move to the phone's Mobile Hotspot or to another Wi-Fi network. The address fills in by itself and a typed old address is replaced automatically. Pairing is not needed again when the receiver was paired before.
 Take photos with the front or back camera and send them to any SnapBridge receiver: Mac, Windows, Android or iPhone/iPad.
