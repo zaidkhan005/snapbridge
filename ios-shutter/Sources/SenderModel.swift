@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import Network
 import SwiftUI
 import UIKit
 
@@ -72,6 +73,10 @@ final class SenderModel: ObservableObject {
     private var lastNotifiedKey: String?
     private var started = false
     private var manualWatcherReady = false
+    private var pathMonitor: NWPathMonitor?
+    private let pathQueue = DispatchQueue(label: "snapbridge.shutter.path")
+    private var pathRestartWork: DispatchWorkItem?
+    private var lastPathSignature = ""
 
     private enum Keys {
         static let deviceId = "sender_device_id"
@@ -130,6 +135,7 @@ final class SenderModel: ObservableObject {
     func start() {
         camera.refreshAuthorization()
         camera.start()
+        startPathMonitor()
         if !started {
             started = true
             chooserShown = false
@@ -143,8 +149,58 @@ final class SenderModel: ObservableObject {
     func stop() {
         if !started { return }
         started = false
+        stopPathMonitor()
         discovery.stop()
         camera.stop()
+    }
+
+    // MARK: - Network changes
+
+    private func startPathMonitor() {
+        guard pathMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        pathMonitor = monitor
+        lastPathSignature = ""
+        monitor.pathUpdateHandler = { [weak self] path in
+            let signature = Self.pathSignature(path)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if self.lastPathSignature.isEmpty {
+                    self.lastPathSignature = signature
+                    return
+                }
+                if signature == self.lastPathSignature { return }
+                self.lastPathSignature = signature
+                // The network changed, for example Wi-Fi to the phone hotspot.
+                // The receiver has a new address, so find it again.
+                self.pathRestartWork?.cancel()
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self, self.started else { return }
+                    self.usingManual = false
+                    self.activeReceiver = nil
+                    self.discovery.stop()
+                    self.discovery.start()
+                }
+                self.pathRestartWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)
+            }
+        }
+        monitor.start(queue: pathQueue)
+    }
+
+    private func stopPathMonitor() {
+        pathRestartWork?.cancel()
+        pathRestartWork = nil
+        pathMonitor?.cancel()
+        pathMonitor = nil
+    }
+
+    private static func pathSignature(_ path: NWPath) -> String {
+        let interfaces = path.availableInterfaces
+            .map { "\($0.type.rawValue):\($0.name)" }
+            .sorted()
+            .joined(separator: ",")
+        return "\(path.status)|\(interfaces)"
     }
 
     // MARK: - Status text
@@ -188,6 +244,11 @@ final class SenderModel: ObservableObject {
 
     private func receiversUpdated(_ list: [ReceiverInfo]) {
         receivers = list
+        if !list.isEmpty && usingManual {
+            // A receiver is visible now. Follow it automatically, for example
+            // after switching to the phone hotspot.
+            usingManual = false
+        }
         if !usingManual {
             pickActiveReceiver()
         } else {
@@ -288,6 +349,18 @@ final class SenderModel: ObservableObject {
         return value.isEmpty ? nil : value
     }
 
+    /// Tokens are saved per receiver id. A token that was saved for a typed
+    /// address moves to the receiver id when discovery finds the receiver at
+    /// the same address.
+    private func tokenForReceiver(_ receiver: ReceiverInfo) -> String? {
+        if let token = token(for: receiver.id) { return token }
+        let endpoint = Endpoint(host: receiver.host, port: receiver.port)
+        let manualKey = "manual:\(endpoint.display)"
+        guard let token = token(for: manualKey) else { return nil }
+        saveToken(receiver.id, token)
+        return token
+    }
+
     private func saveToken(_ key: String, _ token: String) {
         tokens[key] = token
         persistTokens()
@@ -312,7 +385,7 @@ final class SenderModel: ObservableObject {
 
     private func refreshPairingPrompt() {
         guard sheet == nil, !usingManual, let active = activeReceiver else { return }
-        guard token(for: active.id) == nil else { return }
+        guard tokenForReceiver(active) == nil else { return }
         guard pairingPromptedKey != active.id else { return }
         pairingPromptedKey = active.id
         sheet = .pairing(PairingRequest(
@@ -387,7 +460,7 @@ final class SenderModel: ObservableObject {
 
     private func notifySelected(_ receiver: ReceiverInfo) {
         guard lastNotifiedKey != receiver.id else { return }
-        guard let token = token(for: receiver.id) else { return }
+        guard let token = tokenForReceiver(receiver) else { return }
         let endpoint = Endpoint(host: receiver.host, port: receiver.port)
         guard let url = endpoint.url("/select") else { return }
         lastNotifiedKey = receiver.id
@@ -417,7 +490,14 @@ final class SenderModel: ObservableObject {
             return
         }
         let key = receiverKey(for: endpoint)
-        guard let token = token(for: key) else {
+        let resolvedToken: String?
+        if !usingManual, let active = activeReceiver,
+           active.host == endpoint.host, active.port == endpoint.port {
+            resolvedToken = tokenForReceiver(active)
+        } else {
+            resolvedToken = token(for: key)
+        }
+        guard let token = resolvedToken else {
             showPairing(key: key, endpoint: endpoint, name: receiverName(for: endpoint, key: key))
             return
         }
