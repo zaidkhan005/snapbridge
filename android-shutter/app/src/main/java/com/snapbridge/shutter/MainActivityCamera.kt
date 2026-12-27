@@ -110,7 +110,7 @@ fun MainActivity.startCameraIfNeeded() {
             currentCameraIndex = preferredCameraIndex()
             bindCamera(provider, cameraChoices[currentCameraIndex])
         } catch (e: Exception) {
-            Log.e(TAG, "Camera start failed", e)
+            Log.e(MainActivity.TAG, "Camera start failed", e)
             showIndicator(getString(R.string.error_camera_unavailable), IndicatorKind.ERROR)
         }
     }, mainThreadExecutor)
@@ -126,7 +126,7 @@ fun MainActivity.buildCameraChoices(provider: ProcessCameraProvider): List<Camer
         val cameraId = try {
             Camera2CameraInfo.from(info).cameraId
         } catch (e: Exception) {
-            Log.w(TAG, "Could not read camera id", e)
+            Log.w(MainActivity.TAG, "Could not read camera id", e)
             ""
         }
         val facing = info.lensFacing
@@ -193,7 +193,7 @@ fun MainActivity.bindCamera(provider: ProcessCameraProvider, choice: CameraChoic
             .build()
         provider.bindToLifecycle(this, selector, preview, capture)
     } catch (e: Exception) {
-        Log.w(TAG, "Could not bind selected camera, using default", e)
+        Log.w(MainActivity.TAG, "Could not bind selected camera, using default", e)
         val fallback = when (choice.lensFacing) {
             CameraCharacteristics.LENS_FACING_FRONT -> CameraSelector.DEFAULT_FRONT_CAMERA
             else -> CameraSelector.DEFAULT_BACK_CAMERA
@@ -233,7 +233,7 @@ fun MainActivity.switchCamera() {
             zoomBar.progress = 0
             showIndicator(getString(R.string.camera_switched, choice.label), IndicatorKind.NEUTRAL)
         } catch (e: Exception) {
-            Log.e(TAG, "Camera switch failed", e)
+            Log.e(MainActivity.TAG, "Camera switch failed", e)
             showIndicator(getString(R.string.error_camera_unavailable), IndicatorKind.ERROR)
         }
     }, mainThreadExecutor)
@@ -294,7 +294,7 @@ fun MainActivity.setupFocus() {
                         .build()
                     control.startFocusAndMetering(action)
                 } catch (e: Exception) {
-                    Log.w(TAG, "Tap-to-focus failed", e)
+                    Log.w(MainActivity.TAG, "Tap-to-focus failed", e)
                 }
             }
             view.performClick()

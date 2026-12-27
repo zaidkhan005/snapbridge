@@ -167,7 +167,7 @@ fun MainActivity.showPairingDialog(key: String, endpoint: Endpoint, name: String
         dialog.show()
     } catch (e: Exception) {
         pairingDialogShowing = false
-        Log.w(TAG, "Could not show pairing dialog", e)
+        Log.w(MainActivity.TAG, "Could not show pairing dialog", e)
     }
 }
 
@@ -186,7 +186,7 @@ fun MainActivity.pairWith(endpoint: Endpoint, code: String, onResult: (String?, 
     }
     httpClient.newCall(request).enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) {
-            Log.w(TAG, "Pairing failed", e)
+            Log.w(MainActivity.TAG, "Pairing failed", e)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 onResult(null, getString(R.string.error_send_failed, friendlyError(e)))
