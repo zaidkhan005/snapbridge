@@ -1,0 +1,8 @@
+SnapBridge logo
+
+The camera mark in assets/logo-mark.svg comes from the Phosphor icons set
+(https://phosphoricons.com, icon "camera-fill"), downloaded from the Iconify
+API (https://api.iconify.design/ph/camera-fill.svg).
+
+Phosphor icons are licensed under the MIT License:
+https://github.com/phosphor-icons/core/blob/main/LICENSE

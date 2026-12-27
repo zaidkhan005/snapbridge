@@ -8,8 +8,8 @@ plugins {
 val snapbridgeBuildId = providers.gradleProperty("snapbridgeBuildId")
     .orNull?.trim().orEmpty().ifEmpty { "dev" }
 val snapbridgeVersionCode = providers.gradleProperty("snapbridgeVersionCode")
-    .orNull?.toIntOrNull() ?: 1
-val snapbridgeVersionName = "1.3"
+    .orNull?.toIntOrNull() ?: 2
+val snapbridgeVersionName = "1.4"
 
 android {
     namespace = "com.snapbridge.receiver"
@@ -20,7 +20,7 @@ android {
         applicationId = "com.snapbridge.receiver"
         minSdk = 26
         targetSdk = 35
-        versionCode = maxOf(1, snapbridgeVersionCode)
+        versionCode = maxOf(2, snapbridgeVersionCode)
         versionName = snapbridgeVersionName
         resValue("string", "build_id", snapbridgeBuildId)
         resValue("string", "app_version", snapbridgeVersionName)
