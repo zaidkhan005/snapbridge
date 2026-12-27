@@ -113,7 +113,7 @@ fun MainActivity.setupUpdateOverlay() {
     updater = AppUpdater(this, getString(R.string.build_id), localVersion, object : AppUpdater.Listener {
         override fun onUpdateAvailable(version: String, notes: List<String>) {
             if (isFinishing || isDestroyed) return
-            sharedPrefs.edit().putString(PREF_REQUIRED_VERSION, version).apply()
+            sharedPrefs.edit().putString(MainActivity.PREF_REQUIRED_VERSION, version).apply()
             remoteVersion = version
             updateNotes = notes
             if (updateStage == UpdateStage.NONE) {
@@ -125,7 +125,7 @@ fun MainActivity.setupUpdateOverlay() {
 
         override fun onUpToDate() {
             if (isFinishing || isDestroyed) return
-            sharedPrefs.edit().remove(PREF_REQUIRED_VERSION).apply()
+            sharedPrefs.edit().remove(MainActivity.PREF_REQUIRED_VERSION).apply()
             remoteVersion = ""
             updateNotes = emptyList()
             if (updateStage != UpdateStage.NONE) {
@@ -164,14 +164,14 @@ fun MainActivity.setupUpdateOverlay() {
 
     // An earlier run already found a newer version on GitHub. Block right away.
     val localBuild = getString(R.string.build_id)
-    val savedVersion = sharedPrefs.getString(PREF_REQUIRED_VERSION, null)?.takeIf { it.isNotEmpty() }
+    val savedVersion = sharedPrefs.getString(MainActivity.PREF_REQUIRED_VERSION, null)?.takeIf { it.isNotEmpty() }
     if (localBuild.isNotEmpty() && localBuild != "dev" && savedVersion != null) {
         if (compareVersions(savedVersion, localVersion) > 0) {
             remoteVersion = savedVersion
             updater.markUpdateRequired()
             showUpdateOverlay()
         } else {
-            sharedPrefs.edit().remove(PREF_REQUIRED_VERSION).apply()
+            sharedPrefs.edit().remove(MainActivity.PREF_REQUIRED_VERSION).apply()
         }
     }
 }

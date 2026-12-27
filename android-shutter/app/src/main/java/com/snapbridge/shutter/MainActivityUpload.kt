@@ -146,7 +146,7 @@ fun MainActivity.onShutterPressed() {
                     val encoded: ByteArray = try {
                         encodeForUpload(image)
                     } catch (e: Exception) {
-                        Log.e(TAG, "Image processing failed", e)
+                        Log.e(MainActivity.TAG, "Image processing failed", e)
                         runOnUiThread {
                             if (isFinishing || isDestroyed) return@runOnUiThread
                             finishSending(false, getString(R.string.error_process_photo))
@@ -168,7 +168,7 @@ fun MainActivity.onShutterPressed() {
                 }
 
                 override fun onError(exception: ImageCaptureException) {
-                    Log.e(TAG, "Capture failed", exception)
+                    Log.e(MainActivity.TAG, "Capture failed", exception)
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         finishSending(false, getString(R.string.error_capture_failed))
@@ -177,7 +177,7 @@ fun MainActivity.onShutterPressed() {
             }
         )
     } catch (e: Exception) {
-        Log.e(TAG, "Could not start capture", e)
+        Log.e(MainActivity.TAG, "Could not start capture", e)
         finishSending(false, getString(R.string.error_capture_failed))
     }
 }
@@ -199,7 +199,7 @@ fun MainActivity.encodeForUpload(image: ImageProxy): ByteArray {
     // Decode at the smallest power-of-two sample size that still leaves
     // at least 1600 px of width. This limits peak memory without upscaling.
     var sampleSize = 1
-    while (bounds.outWidth / (sampleSize * 2) >= MAX_UPLOAD_WIDTH) {
+    while (bounds.outWidth / (sampleSize * 2) >= MainActivity.MAX_UPLOAD_WIDTH) {
         sampleSize *= 2
     }
 
@@ -219,12 +219,12 @@ fun MainActivity.encodeForUpload(image: ImageProxy): ByteArray {
             }
         }
 
-        if (bitmap.width > MAX_UPLOAD_WIDTH) {
+        if (bitmap.width > MainActivity.MAX_UPLOAD_WIDTH) {
             val targetHeight = (
-                bitmap.height * (MAX_UPLOAD_WIDTH.toFloat() / bitmap.width)
+                bitmap.height * (MainActivity.MAX_UPLOAD_WIDTH.toFloat() / bitmap.width)
                 ).roundToInt().coerceAtLeast(1)
             val scaled = Bitmap.createScaledBitmap(
-                bitmap, MAX_UPLOAD_WIDTH, targetHeight, true
+                bitmap, MainActivity.MAX_UPLOAD_WIDTH, targetHeight, true
             )
             if (scaled !== bitmap) {
                 bitmap.recycle()
@@ -233,7 +233,7 @@ fun MainActivity.encodeForUpload(image: ImageProxy): ByteArray {
         }
 
         val output = ByteArrayOutputStream()
-        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)) {
+        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, MainActivity.JPEG_QUALITY, output)) {
             throw IOException("Could not encode upload JPEG")
         }
         return output.toByteArray()
@@ -249,7 +249,7 @@ fun MainActivity.uploadPhoto(jpeg: ByteArray, target: Endpoint, token: String, m
             .header("X-SnapBridge-Device-Id", phoneId)
             .header("X-SnapBridge-Device-Name", encodePhoneName())
             .header("X-SnapBridge-Token", token)
-            .post(jpeg.toRequestBody(JPEG_MEDIA_TYPE))
+            .post(jpeg.toRequestBody(MainActivity.JPEG_MEDIA_TYPE))
             .build()
     } catch (e: IllegalArgumentException) {
         finishSending(false, getString(R.string.error_invalid_address))
@@ -258,7 +258,7 @@ fun MainActivity.uploadPhoto(jpeg: ByteArray, target: Endpoint, token: String, m
 
     httpClient.newCall(request).enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) {
-            Log.w(TAG, "Upload failed", e)
+            Log.w(MainActivity.TAG, "Upload failed", e)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 finishSending(false, getString(R.string.error_send_failed, friendlyError(e)))
