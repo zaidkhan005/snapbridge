@@ -11,6 +11,11 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
@@ -94,11 +99,20 @@ class ReceiverService : Service(), ReceiverHttpServer.Backend {
     private var lastPhotoFrom = ""
     private var lastPhotoTime = ""
     private var latestPhotoFile: File? = null
+    private val networkCallbacks = ArrayList<ConnectivityManager.NetworkCallback>()
 
     private val registerRetry = Runnable {
         if (nsdActive && !discoveryOk) {
             registerService()
         }
+    }
+
+    private val networkRefresh = Runnable {
+        if (!listening) return@Runnable
+        // The phone moved to a new network, for example to its hotspot.
+        // Listen on the new address and advertise again so senders find it.
+        acquireMulticastLock()
+        registerService()
     }
 
     val isListening: Boolean
@@ -145,7 +159,9 @@ class ReceiverService : Service(), ReceiverHttpServer.Backend {
     /** Stops the server, Bonjour and the ongoing notice. Keeps the service object alive. */
     private fun stopListeningNow() {
         handler.removeCallbacks(registerRetry)
+        handler.removeCallbacks(networkRefresh)
         listening = false
+        stopNetworkWatch()
         stopRegistration()
         releaseMulticastLock()
         try {
@@ -321,7 +337,62 @@ class ReceiverService : Service(), ReceiverHttpServer.Backend {
         }
         registerService()
         acquireMulticastLock()
+        startNetworkWatch()
         notifyState()
+    }
+
+    private fun scheduleNetworkRefresh() {
+        handler.removeCallbacks(networkRefresh)
+        handler.postDelayed(networkRefresh, 900L)
+    }
+
+    private fun startNetworkWatch() {
+        stopNetworkWatch()
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val listener = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = scheduleNetworkRefresh()
+            override fun onLost(network: Network) = scheduleNetworkRefresh()
+            override fun onLinkPropertiesChanged(
+                network: Network,
+                linkProperties: LinkProperties
+            ) = scheduleNetworkRefresh()
+        }
+        try {
+            cm.registerDefaultNetworkCallback(listener)
+            networkCallbacks.add(listener)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not watch network changes", e)
+        }
+        try {
+            val request = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+                .build()
+            val local = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = scheduleNetworkRefresh()
+                override fun onLost(network: Network) = scheduleNetworkRefresh()
+                override fun onLinkPropertiesChanged(
+                    network: Network,
+                    linkProperties: LinkProperties
+                ) = scheduleNetworkRefresh()
+            }
+            cm.registerNetworkCallback(request, local)
+            networkCallbacks.add(local)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not watch local networks", e)
+        }
+    }
+
+    private fun stopNetworkWatch() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        for (callback in networkCallbacks) {
+            try {
+                cm.unregisterNetworkCallback(callback)
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not stop network watch", e)
+            }
+        }
+        networkCallbacks.clear()
     }
 
     private fun deviceName(): String {
@@ -332,6 +403,7 @@ class ReceiverService : Service(), ReceiverHttpServer.Backend {
     private fun registerService() {
         stopRegistration()
         nsdActive = true
+        discoveryOk = false
 
         val name = deviceName()
         val info = NsdServiceInfo().apply {
