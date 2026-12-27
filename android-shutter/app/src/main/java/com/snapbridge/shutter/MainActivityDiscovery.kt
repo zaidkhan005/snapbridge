@@ -110,14 +110,14 @@ fun MainActivity.startDiscovery() {
 
     val listener = object : NsdManager.DiscoveryListener {
         override fun onDiscoveryStarted(regType: String) {
-            Log.d(TAG, "NSD discovery started: $regType")
+            Log.d(MainActivity.TAG, "NSD discovery started: $regType")
         }
 
         override fun onServiceFound(serviceInfo: NsdServiceInfo) {
             runOnUiThread {
                 if (generation != discoveryGeneration) return@runOnUiThread
                 val type = serviceInfo.serviceType
-                if (type != null && type.trimEnd('.') != SERVICE_TYPE) return@runOnUiThread
+                if (type != null && type.trimEnd('.') != MainActivity.SERVICE_TYPE) return@runOnUiThread
                 enqueueResolve(serviceInfo, generation)
             }
         }
@@ -135,11 +135,11 @@ fun MainActivity.startDiscovery() {
         }
 
         override fun onDiscoveryStopped(serviceType: String) {
-            Log.d(TAG, "NSD discovery stopped: $serviceType")
+            Log.d(MainActivity.TAG, "NSD discovery stopped: $serviceType")
         }
 
         override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-            Log.w(TAG, "NSD start failed: $errorCode")
+            Log.w(MainActivity.TAG, "NSD start failed: $errorCode")
             runOnUiThread {
                 if (generation != discoveryGeneration) return@runOnUiThread
                 handleDiscoveryFailure()
@@ -147,7 +147,7 @@ fun MainActivity.startDiscovery() {
         }
 
         override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
-            Log.w(TAG, "NSD stop failed: $errorCode")
+            Log.w(MainActivity.TAG, "NSD stop failed: $errorCode")
             runOnUiThread {
                 if (generation != discoveryGeneration) return@runOnUiThread
                 handleDiscoveryFailure()
@@ -157,9 +157,9 @@ fun MainActivity.startDiscovery() {
 
     discoveryListener = listener
     try {
-        nsdManager.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+        nsdManager.discoverServices(MainActivity.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
     } catch (e: Exception) {
-        Log.e(TAG, "Could not start NSD discovery", e)
+        Log.e(MainActivity.TAG, "Could not start NSD discovery", e)
         if (generation == discoveryGeneration) {
             handleDiscoveryFailure()
         }
@@ -182,7 +182,7 @@ fun MainActivity.stopDiscovery() {
         try {
             nsdManager.stopServiceDiscovery(listener)
         } catch (e: Exception) {
-            Log.w(TAG, "Could not stop NSD discovery", e)
+            Log.w(MainActivity.TAG, "Could not stop NSD discovery", e)
         }
     }
     releaseMulticastLock()
@@ -198,7 +198,7 @@ fun MainActivity.handleDiscoveryFailure() {
         try {
             nsdManager.stopServiceDiscovery(listener)
         } catch (e: Exception) {
-            Log.w(TAG, "NSD cleanup failed", e)
+            Log.w(MainActivity.TAG, "NSD cleanup failed", e)
         }
     }
     releaseMulticastLock()
@@ -215,7 +215,7 @@ fun MainActivity.acquireMulticastLock() {
         lock.acquire()
         multicastLock = lock
     } catch (e: Exception) {
-        Log.w(TAG, "Could not acquire multicast lock", e)
+        Log.w(MainActivity.TAG, "Could not acquire multicast lock", e)
     }
 }
 
@@ -225,7 +225,7 @@ fun MainActivity.releaseMulticastLock() {
     try {
         if (lock.isHeld) lock.release()
     } catch (e: Exception) {
-        Log.w(TAG, "Could not release multicast lock", e)
+        Log.w(MainActivity.TAG, "Could not release multicast lock", e)
     }
 }
 
@@ -245,7 +245,7 @@ fun MainActivity.resolveNext(generation: Int) {
     try {
         nsdManager.resolveService(next, object : NsdManager.ResolveListener {
             override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                Log.w(TAG, "NSD resolve failed for ${serviceInfo.serviceName}: $errorCode")
+                Log.w(MainActivity.TAG, "NSD resolve failed for ${serviceInfo.serviceName}: $errorCode")
                 runOnUiThread {
                     if (generation != discoveryGeneration) return@runOnUiThread
                     pendingNames.remove(serviceInfo.serviceName)
@@ -265,7 +265,7 @@ fun MainActivity.resolveNext(generation: Int) {
             }
         })
     } catch (e: Exception) {
-        Log.w(TAG, "resolveService failed", e)
+        Log.w(MainActivity.TAG, "resolveService failed", e)
         pendingNames.remove(next.serviceName)
         isResolving = false
         resolveNext(generation)
@@ -280,7 +280,7 @@ fun MainActivity.handleResolvedService(serviceInfo: NsdServiceInfo) {
     val attributes = try {
         serviceInfo.attributes
     } catch (e: Exception) {
-        Log.w(TAG, "Could not read service attributes", e)
+        Log.w(MainActivity.TAG, "Could not read service attributes", e)
         null
     }
     val serviceName = serviceInfo.serviceName.orEmpty().trim()
@@ -356,8 +356,8 @@ fun MainActivity.applyActiveMac(mac: DiscoveredMac) {
 fun MainActivity.selectMac(mac: DiscoveredMac, byUser: Boolean) {
     savedMacId = mac.id
     sharedPrefs.edit()
-        .putString(PREF_SELECTED_MAC_ID, mac.id)
-        .putString(PREF_SELECTED_MAC_NAME, mac.name)
+        .putString(MainActivity.PREF_SELECTED_MAC_ID, mac.id)
+        .putString(MainActivity.PREF_SELECTED_MAC_NAME, mac.name)
         .apply()
     usingManual = false
     applyActiveMac(mac)
@@ -395,12 +395,12 @@ fun MainActivity.notifyMacSelected(mac: DiscoveredMac) {
             .post(ByteArray(0).toRequestBody(null))
             .build()
     } catch (e: Exception) {
-        Log.w(TAG, "Could not build select request", e)
+        Log.w(MainActivity.TAG, "Could not build select request", e)
         return
     }
     httpClient.newCall(request).enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) {
-            Log.w(TAG, "Could not tell Mac that this phone was selected", e)
+            Log.w(MainActivity.TAG, "Could not tell Mac that this phone was selected", e)
         }
 
         override fun onResponse(call: Call, response: Response) {
@@ -433,7 +433,7 @@ fun MainActivity.showChooserDialog() {
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     } catch (e: Exception) {
-        Log.w(TAG, "Could not show device chooser", e)
+        Log.w(MainActivity.TAG, "Could not show device chooser", e)
     }
 }
 
@@ -444,7 +444,7 @@ fun MainActivity.activeMacKey(): String? {
 }
 
 fun MainActivity.tokenFor(key: String): String? {
-    val raw = sharedPrefs.getString(PREF_PAIR_TOKENS, null) ?: return null
+    val raw = sharedPrefs.getString(MainActivity.PREF_PAIR_TOKENS, null) ?: return null
     return try {
         JSONObject(raw).optString(key, "").takeIf { it.isNotEmpty() }
     } catch (e: Exception) {
@@ -470,20 +470,20 @@ fun MainActivity.endpointTokenKeys(endpoint: Endpoint): List<String> = listOf(
 
 fun MainActivity.saveToken(key: String, token: String) {
     val json = try {
-        JSONObject(sharedPrefs.getString(PREF_PAIR_TOKENS, null) ?: "{}")
+        JSONObject(sharedPrefs.getString(MainActivity.PREF_PAIR_TOKENS, null) ?: "{}")
     } catch (e: Exception) {
         JSONObject()
     }
     json.put(key, token)
-    sharedPrefs.edit().putString(PREF_PAIR_TOKENS, json.toString()).apply()
+    sharedPrefs.edit().putString(MainActivity.PREF_PAIR_TOKENS, json.toString()).apply()
 }
 
 fun MainActivity.clearToken(key: String) {
     val json = try {
-        JSONObject(sharedPrefs.getString(PREF_PAIR_TOKENS, null) ?: "{}")
+        JSONObject(sharedPrefs.getString(MainActivity.PREF_PAIR_TOKENS, null) ?: "{}")
     } catch (e: Exception) {
         JSONObject()
     }
     json.remove(key)
-    sharedPrefs.edit().putString(PREF_PAIR_TOKENS, json.toString()).apply()
+    sharedPrefs.edit().putString(MainActivity.PREF_PAIR_TOKENS, json.toString()).apply()
 }

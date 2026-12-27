@@ -105,7 +105,7 @@ fun MainActivity.currentNetworkKey(): String {
             }
         }
     } catch (e: Exception) {
-        Log.w(TAG, "Could not read network addresses", e)
+        Log.w(MainActivity.TAG, "Could not read network addresses", e)
     }
     parts.sort()
     val active = try {
@@ -140,7 +140,7 @@ fun MainActivity.registerNetworkCallback() {
         connectivityManager.registerDefaultNetworkCallback(callback)
         networkCallback = callback
     } catch (e: Exception) {
-        Log.w(TAG, "Could not watch network changes", e)
+        Log.w(MainActivity.TAG, "Could not watch network changes", e)
     }
 }
 
@@ -150,14 +150,14 @@ fun MainActivity.unregisterNetworkCallback() {
     try {
         connectivityManager.unregisterNetworkCallback(callback)
     } catch (e: Exception) {
-        Log.w(TAG, "Could not stop network watch", e)
+        Log.w(MainActivity.TAG, "Could not stop network watch", e)
     }
 }
 
 fun MainActivity.scheduleProbe() {
     probeGeneration++
     updateHandler.removeCallbacks(probeDelayRunnable)
-    updateHandler.postDelayed(probeDelayRunnable, PROBE_DELAY_MS)
+    updateHandler.postDelayed(probeDelayRunnable, MainActivity.PROBE_DELAY_MS)
 }
 
 fun MainActivity.cancelProbe() {
@@ -211,7 +211,7 @@ fun MainActivity.probeCandidates(): List<String> {
             }
         }
     } catch (e: Exception) {
-        Log.w(TAG, "Could not list local subnets", e)
+        Log.w(MainActivity.TAG, "Could not list local subnets", e)
     }
     for (prefix in subnets.take(3)) {
         for (last in 1..254) hosts.add("$prefix.$last")
@@ -222,8 +222,8 @@ fun MainActivity.probeCandidates(): List<String> {
 fun MainActivity.probeHost(host: String): Boolean {
     return try {
         Socket().use { socket ->
-            socket.connect(InetSocketAddress(host, PROBE_PORT), PROBE_CONNECT_TIMEOUT_MS)
-            socket.soTimeout = PROBE_READ_TIMEOUT_MS
+            socket.connect(InetSocketAddress(host, MainActivity.PROBE_PORT), MainActivity.PROBE_CONNECT_TIMEOUT_MS)
+            socket.soTimeout = MainActivity.PROBE_READ_TIMEOUT_MS
             val request = "POST /select HTTP/1.1\r\n" +
                 "Host: $host\r\n" +
                 "X-SnapBridge-Device-Id: snapbridge-probe\r\n" +
@@ -251,7 +251,7 @@ fun MainActivity.probeHost(host: String): Boolean {
 
 fun MainActivity.onProbeFound(generation: Int, host: String) {
     if (generation != probeGeneration || !isForeground || usingManual) return
-    val endpoint = Endpoint(host, PROBE_PORT)
+    val endpoint = Endpoint(host, MainActivity.PROBE_PORT)
     if (foundMacs.values.any { it.endpoint == endpoint }) return
     val name = if (host == "127.0.0.1") {
         getString(R.string.probe_local_receiver)
