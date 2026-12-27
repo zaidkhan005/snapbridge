@@ -74,7 +74,7 @@ Local builds from source, and builds without the workflow properties, have the b
 All receivers and senders use the same network protocol:
 
 1. Every receiver listens on TCP port `8765` (HTTP) and advertises `_snapbridge._tcp` with Bonjour (Mac, iOS, Android NSD) or a small built-in Multicast DNS responder (Windows). The service name is the device name. A TXT record carries `app=snapbridge`, `id` (a stable 12-character id for this receiver) and `name` (the name shown in the sender).
-2. The sender browses for `_snapbridge._tcp` on every resume. It resolves each receiver's current address and port, fills in the `IP:Port` field, and turns the status pill green (`Connected: <receiver name>`). If several receivers are on the network, the sender keeps its saved choice. You can also type `IP:Port` by hand in the sender.
+2. The sender browses for `_snapbridge._tcp` on every resume. It resolves each receiver's current address and port, fills in the `IP:Port` field, and turns the status pill green (`Connected: <receiver name>`). If several receivers are on the network, the sender keeps its saved choice. You can also type `IP:Port` by hand in the sender. When the network changes, the sender searches again at once. On Android, if network discovery finds nothing after about 2.5 seconds, the sender also tries port 8765 on the local subnet and on this phone, so a receiver is found on a hotspot or on the same phone even when the network blocks Bonjour.
 3. Tapping the shutter takes a photo in memory. The app applies the camera rotation, scales the width down to 1600 px if needed, and compresses it to 85% JPEG.
 4. The sender posts the JPEG to `http://<receiver-ip>:<port>/upload` with a 3-second (Android) or 8-second (iOS) timeout. Each request carries `X-SnapBridge-Device-Id`, `X-SnapBridge-Device-Name`, and `X-SnapBridge-Token` headers.
 5. The receiver checks the token, saves the JPEG, copies it to the clipboard (Mac, Windows, iOS), and shows the new photo.
@@ -92,7 +92,7 @@ Port 8765 is not open to every device on the network. A sender must pair with ea
 
 1. The receiver shows a 6-digit code: the Mac window and menu bar, the Windows window, the Android receiver screen, or the iOS receiver screen. The code is saved and survives restarts. `New code` makes a different code; senders that are already paired keep working.
 2. The first time a sender finds a receiver (or when you press the shutter before pairing), SnapBridge Shutter asks for the code. Type the 6 digits. The sender sends `POST /pair` with `X-SnapBridge-Pair-Code`, `X-SnapBridge-Device-Id`, and `X-SnapBridge-Device-Name`.
-3. When the code matches, the receiver returns a long random token. The sender saves it for that receiver and sends it as `X-SnapBridge-Token` with `/upload` and `/select`. Receivers keep up to 32 tokens.
+3. When the code matches, the receiver returns a long random token. The sender saves it for that receiver and sends it as `X-SnapBridge-Token` with `/upload` and `/select`. Receivers keep up to 32 tokens. A token that was saved for a typed address moves to the receiver when discovery finds it, so you do not need to pair again.
 4. A request without a valid token gets `401 Unauthorized`. If the receiver answers 401, the sender forgets its token and asks for the code again.
 5. A wrong code gets `401` with the text `Wrong pairing code`. The sender shows `Wrong code. Check the code in the SnapBridge window on your receiver.`
 
@@ -190,14 +190,14 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 On Windows, use `gradlew.bat`.
 
-Using the app (version 1.1):
+Using the app (version 1.2):
 
 1. Open SnapBridge Receiver. It starts a foreground service and shows a silent ongoing notice, `SnapBridge Receiver is listening`, with the pair code. The receiver stays on when you switch to other apps, including SnapBridge Shutter on the same phone. Tap `Stop` in the notice to stop the receiver; it starts again the next time you open the app.
 2. Allow the notification permission when Android asks (Android 13 and newer). Without it, photos still arrive and are saved, but no notice is shown.
 3. The top card shows `Receiver is on`, port `8765`, and the device's IPv4 addresses. The `PAIRING` card shows the 6-digit code; type it in the sender app.
 4. Photos from paired senders appear in `LAST PHOTO`, with the sender name and time. When the app is not on screen, each new photo pops up as a silent notification with the picture; tap it to open the app. Each photo is saved to the app's `recent` folder and added to `Pictures/SnapBridge` in the gallery on Android 10 and newer (on Android 8–9 it goes to the app's external Pictures folder).
 5. `YOUR SENDERS` lists the senders that paired or sent a photo. Tap a row to choose that sender, or tap `Clear`.
-6. The app advertises `_snapbridge._tcp` with Android network discovery (NSD) and retries automatically if registration fails. Senders can always use the manual `IP:Port` fallback.
+6. The app advertises `_snapbridge._tcp` with Android network discovery (NSD), retries automatically if registration fails, and advertises again when the phone joins another Wi-Fi network or turns on its Mobile Hotspot. Senders can always use the manual `IP:Port` fallback.
 7. Phones with strong battery saving may stop background services. Allow SnapBridge Receiver to run in the background in the phone's battery settings if the receiver stops.
 
 ## 4. iPhone / iPad receiver (`ios-receiver`)
@@ -235,18 +235,18 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 On Windows, use `gradlew.bat assembleDebug`.
 
-Using the phone app (version 1.4):
+Using the phone app (version 1.5):
 
-1. Connect the phone and the receiver to the same Wi-Fi network, **or** turn on the phone's Mobile Hotspot and join it from the receiver.
+1. Connect the phone and the receiver to the same Wi-Fi network, **or** turn on the phone's Mobile Hotspot and join it from the receiver. You can switch between them while the app stays open: the sender finds the receiver again and fills in the new address by itself.
 2. Open SnapBridge Shutter and allow camera access.
-3. Wait for the top pill to turn green: `Connected: <receiver name>`. If several receivers are on the network, tap `Devices` (or the pill) and pick yours. The app remembers your choice. The app works with the Mac, Windows, Android and iOS receivers.
+3. Wait for the top pill to turn green: `Connected: <receiver name>`. If several receivers are on the network, tap `Devices` (or the pill) and pick yours. The app remembers your choice. The app works with the Mac, Windows, Android and iOS receivers. When NSD finds nothing after about 2.5 seconds, the sender also tries port 8765 on the local subnet and on this phone, so a receiver is found on a hotspot or on the same phone even when the network blocks Bonjour.
 4. Type the 6-digit code from the receiver screen when the `Pair with your Mac` dialog shows. The phone remembers the pairing, so this is needed one time per receiver. For a manual `IP:Port`, the code dialog shows when you press the shutter.
 5. Tap the large shutter button. A white flash confirms the capture. The indicator above the shutter shows `✓ Sent to Mac clipboard` on success, or a red error message on failure.
 6. Tap the preview to focus before taking a photo.
 
 Camera switch and zoom: the `Flip` button moves to the next camera (Back, other back cameras, Front). The row above the shutter has a slider, `-` and `+` buttons, and a zoom label such as `1.5×`. The captured photo uses the selected camera and zoom.
 
-Manual fallback: if discovery is blocked, type the receiver address and port (for example `192.168.1.5:8765`) into the field under the status pill, then tap `Use` or the keyboard's Done key. The value is saved. If discovery finds nothing, the saved manual value is used as a fallback.
+Manual fallback: if discovery is blocked, type the receiver address and port (for example `192.168.1.5:8765`) into the field under the status pill, then tap `Use` or the keyboard's Done key. The value is saved. If discovery finds nothing, the saved manual value is used as a fallback. When the sender finds a receiver again, it goes back to the automatic address and replaces the old typed address. A pairing token saved for a typed address moves to the receiver when it is found, so you do not need to pair again.
 
 ## 6. iPhone / iPad sender (`ios-shutter`)
 
@@ -260,14 +260,14 @@ open SnapBridgeShutter.xcodeproj
 
 Select your team under Signing & Capabilities, pick a connected iPhone or iPad, and press Run. The GitHub release contains an unsigned IPA for sideload tools.
 
-Using the app (version 1.0):
+Using the app (version 1.1):
 
 1. Allow Camera access when iOS asks. Allow Local Network access too; it is needed to find receivers with Bonjour.
-2. Wait for the top pill to turn green: `Connected: <receiver name>`. Tap `Devices` (or the pill) to pick another receiver when several are on the network. The choice is saved.
+2. Wait for the top pill to turn green: `Connected: <receiver name>`. Tap `Devices` (or the pill) to pick another receiver when several are on the network. The choice is saved. When the network changes, for example to the phone's Mobile Hotspot, the app searches again and fills in the new receiver address by itself.
 3. Type the 6-digit code from the receiver screen when `Pair with your receiver` shows. You need to do this one time per receiver. The app remembers the pairing.
 4. Tap the round shutter button. The screen flashes, and the photo is sent. The message above the shutter shows `✓ Sent to receiver`, or an error.
 5. `Flip` switches between the back and front camera.
-6. If discovery is blocked, type the receiver address and port (`192.168.1.5:8765`) in the field under the status pill and tap `Use`. A valid address switches to manual mode at once. Clear the field to return to automatic discovery.
+6. If discovery is blocked, type the receiver address and port (`192.168.1.5:8765`) in the field under the status pill and tap `Use`. A valid address switches to manual mode at once. Clear the field to return to automatic discovery. When the app finds a receiver again, it goes back to the automatic address by itself.
 7. The iOS sender does not zoom; use the receiver or the phone's camera app if you need a different view. The app does not save photos to your library; it only sends them.
 
 ## Local test without a phone
@@ -311,11 +311,11 @@ All receivers accept `Expect: 100-continue` and have a 25 MB body limit. `/uploa
 
 ## Network notes and troubleshooting
 
-- Hotspot mode: start the phone hotspot first, then join it from the computer. Receivers listen on all interfaces, so the sender finds the receiver on the hotspot network. When the hotspot gives the computer a new address, the next discovery fills the new address automatically.
+- Hotspot mode: start the phone hotspot first, then join it from the computer. Receivers listen on all interfaces, so the sender finds the receiver on the hotspot network. When the network changes, the sender searches again at once and fills in the new address automatically. The Android sender and receiver also listen for network changes and advertise again. If the hotspot blocks Bonjour, the Android sender tries port 8765 on the local subnet and on this phone when NSD finds nothing, so you do not need to type the address.
 - Status stays on "Searching": make sure both devices are on the same network and that client isolation is off on the Wi-Fi router. Check that Local Network permission is allowed (Mac: System Settings > Privacy & Security > Local Network; iPhone/iPad: Settings > SnapBridge > Local Network), and allow incoming connections in the firewall. Then use the manual `IP:Port` fallback.
 - Windows: if senders cannot connect, allow `SnapBridge.exe` on private networks in Windows Defender Firewall (Inbound rules for TCP 8765 and UDP 5353). If Bonjour discovery still does not work on your network, type the PC's `IP:Port` in the sender.
 - Several receivers on one network: the sender lists all of them under `Devices` and marks the chosen one with a check mark. If your saved receiver is not on the network now, the sender asks you to choose again.
-- Android receiver on a network with multicast blocked: automatic discovery may be off. Use the manual `IP:Port` in the sender.
+- Android receiver on a network with multicast blocked: the Android sender finds it with the port 8765 fallback search. The iOS sender may need the manual `IP:Port`.
 - iPhone / iPad receiver: keep `Keep listening in the background` on and allow Notifications, or keep the app on screen. If photos do not arrive, check Local Network permission. If the phone was locked for a long time and the app was unloaded, open the app again. Android receiver: allow notifications and background running in the battery settings.
 - `POST /upload` returns 404 or 405: use `POST` and the exact path `/upload`.
 - `POST /select` returns 400: send the `X-SnapBridge-Device-Id` header.
