@@ -74,9 +74,22 @@ internal static class Theme
         };
     }
 
-    /// <summary>A small teal camera icon, used for the tray and the window.</summary>
+    /// <summary>The app logo, used for the tray and the window.</summary>
     public static Icon CreateCameraIcon()
     {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exe))
+            {
+                var icon = Icon.ExtractAssociatedIcon(exe);
+                if (icon != null) return icon;
+            }
+        }
+        catch
+        {
+            // Fall back to the drawn camera icon below.
+        }
         using var bmp = new Bitmap(32, 32);
         using (var g = Graphics.FromImage(bmp))
         {
