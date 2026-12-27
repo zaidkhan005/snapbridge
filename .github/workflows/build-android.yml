@@ -25,12 +25,15 @@ jobs:
         working-directory: android-shutter
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug testDebugUnitTest --no-daemon --console=plain \
+          openssl pkcs12 -export \
+            -inkey signing/snapbridge.key.pem -in signing/snapbridge.cert.pem \
+            -name snapbridge -out signing/snapbridge.p12 -passout pass:snapbridge
+          ./gradlew assembleRelease testDebugUnitTest --no-daemon --console=plain \
             -PsnapbridgeBuildId="${GITHUB_SHA}" \
             -PsnapbridgeVersionCode="${GITHUB_RUN_NUMBER}"
 
       - name: Prepare APK
-        run: cp android-shutter/app/build/outputs/apk/debug/app-debug.apk android-shutter/SnapBridge-Shutter.apk
+        run: cp android-shutter/app/build/outputs/apk/release/app-release.apk android-shutter/SnapBridge-Shutter.apk
 
       - name: Publish release
         env:

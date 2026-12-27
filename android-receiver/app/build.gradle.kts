@@ -9,7 +9,7 @@ val snapbridgeBuildId = providers.gradleProperty("snapbridgeBuildId")
     .orNull?.trim().orEmpty().ifEmpty { "dev" }
 val snapbridgeVersionCode = providers.gradleProperty("snapbridgeVersionCode")
     .orNull?.toIntOrNull() ?: 1
-val snapbridgeVersionName = "1.2"
+val snapbridgeVersionName = "1.3"
 
 android {
     namespace = "com.snapbridge.receiver"
@@ -26,6 +26,18 @@ android {
         resValue("string", "app_version", snapbridgeVersionName)
     }
 
+    signingConfigs {
+        create("release") {
+            val store = rootProject.file("signing/snapbridge.p12")
+            if (store.exists()) {
+                storeFile = store
+                storePassword = "snapbridge"
+                keyAlias = "snapbridge"
+                keyPassword = "snapbridge"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -33,6 +45,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // All release APKs use the same key, so an update installs over the
+            // old app. The workflow builds signing/snapbridge.p12 from the key
+            // and certificate in signing/ before the build.
+            if (rootProject.file("signing/snapbridge.p12").exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
