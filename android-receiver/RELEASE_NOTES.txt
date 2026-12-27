@@ -1,4 +1,6 @@
-Version 1.2: network changes and background receiving.
+Version 1.3: the in-app update now installs over the old app.
+All release packages are signed with the same key, so the Android installer does not report a package conflict.
+If your phone has version 1.2 or older, uninstall SnapBridge Receiver one time and install the new APK from the release page. Later updates install from the app.
 The receiver advertises itself again when the phone joins another Wi-Fi network or turns on Mobile Hotspot, so senders find it at its new address.
 Background receiving: SnapBridge Receiver keeps listening in the background, so photos arrive while you use other apps, including SnapBridge Shutter on the same phone.
 A silent ongoing notice shows the receiver is listening. Tap Stop in the notice to turn it off.

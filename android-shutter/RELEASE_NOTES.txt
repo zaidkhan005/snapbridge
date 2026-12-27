@@ -1,5 +1,7 @@
+Version 1.6: the in-app update now installs over the old app.
+All release packages are signed with the same key, so the Android installer does not report a package conflict.
+If your phone has version 1.5 or older, uninstall SnapBridge Shutter one time and install the new APK from the release page. Later updates install from the app.
 Automatic hotspot switching: the sender finds the receiver again when you move to the phone's Mobile Hotspot or to another Wi-Fi network. The address fills in by itself. Pairing is not needed again when the receiver was paired before.
 Automatic fallback search for networks where Bonjour is blocked, for example a phone hotspot or a receiver on the same phone.
 When a receiver is found, the sender follows it again instead of keeping an old typed address.
 Pair your phone with the Mac with the 6-digit code in the SnapBridge window.
-The update prompt shows what is new and checks the package before install.

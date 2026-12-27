@@ -78,7 +78,7 @@
     <string name="update_install">Install update</string>
     <string name="update_try_again">Try again</string>
     <string name="update_allow_install_message">Allow SnapBridge Shutter to install apps. Then come back and tap Install update.</string>
-    <string name="update_waiting_install_message">Follow the Android prompt to install the update. Open SnapBridge Shutter again when it finishes.</string>
+    <string name="update_waiting_install_message">Follow the Android prompt to install the update. If Android says the app conflicts with an existing package, uninstall SnapBridge Shutter, then install the new APK from the GitHub release page. Open SnapBridge Shutter again when it finishes.</string>
     <string name="update_error_address">Could not build the download address.</string>
     <string name="update_error_download">The download failed. Check your internet connection and try again.</string>
     <string name="update_error_save">Could not save the update package. Try again.</string>
