@@ -67,6 +67,8 @@ To release a new version, raise `CFBundleShortVersionString` in `mac-receiver/So
 
 Each app has its own release, so only the app that was rebuilt gets the prompt. A push that changes only `android-shutter/` prompts the Android sender and not the other apps.
 
+The two Android release APKs are signed with a fixed key that is stored in the repo (`android-shutter/signing/` and `android-receiver/signing/`). The workflow builds a `snapbridge.p12` key store from the key and certificate before the build, and Gradle signs the release APK with it. All APKs of one app therefore have the same signature, so an update installs over the old app. Installations of Android Shutter 1.5 or older (and Receiver 1.2 or older) were signed with a different key: uninstall the app one time and install the new APK from the release page.
+
 Local builds from source, and builds without the workflow properties, have the build id `dev`. They never show the update prompt. Installations of version 1.3 or older must be replaced by hand one time, because they compare commit SHAs and not version names.
 
 ## How it works
@@ -74,7 +76,7 @@ Local builds from source, and builds without the workflow properties, have the b
 All receivers and senders use the same network protocol:
 
 1. Every receiver listens on TCP port `8765` (HTTP) and advertises `_snapbridge._tcp` with Bonjour (Mac, iOS, Android NSD) or a small built-in Multicast DNS responder (Windows). The service name is the device name. A TXT record carries `app=snapbridge`, `id` (a stable 12-character id for this receiver) and `name` (the name shown in the sender).
-2. The sender browses for `_snapbridge._tcp` on every resume. It resolves each receiver's current address and port, fills in the `IP:Port` field, and turns the status pill green (`Connected: <receiver name>`). If several receivers are on the network, the sender keeps its saved choice. You can also type `IP:Port` by hand in the sender. When the network changes, the sender searches again at once. On Android, if network discovery finds nothing after about 2.5 seconds, the sender also tries port 8765 on the local subnet and on this phone, so a receiver is found on a hotspot or on the same phone even when the network blocks Bonjour.
+2. The sender browses for `_snapbridge._tcp` on every resume. It resolves each receiver's current address and port, fills in the `IP:Port` field, and turns the status pill green (`Connected: <receiver name>`). If several receivers are on the network, the sender keeps its saved choice. You can also type `IP:Port` by hand in the sender.
 3. Tapping the shutter takes a photo in memory. The app applies the camera rotation, scales the width down to 1600 px if needed, and compresses it to 85% JPEG.
 4. The sender posts the JPEG to `http://<receiver-ip>:<port>/upload` with a 3-second (Android) or 8-second (iOS) timeout. Each request carries `X-SnapBridge-Device-Id`, `X-SnapBridge-Device-Name`, and `X-SnapBridge-Token` headers.
 5. The receiver checks the token, saves the JPEG, copies it to the clipboard (Mac, Windows, iOS), and shows the new photo.
@@ -92,7 +94,7 @@ Port 8765 is not open to every device on the network. A sender must pair with ea
 
 1. The receiver shows a 6-digit code: the Mac window and menu bar, the Windows window, the Android receiver screen, or the iOS receiver screen. The code is saved and survives restarts. `New code` makes a different code; senders that are already paired keep working.
 2. The first time a sender finds a receiver (or when you press the shutter before pairing), SnapBridge Shutter asks for the code. Type the 6 digits. The sender sends `POST /pair` with `X-SnapBridge-Pair-Code`, `X-SnapBridge-Device-Id`, and `X-SnapBridge-Device-Name`.
-3. When the code matches, the receiver returns a long random token. The sender saves it for that receiver and sends it as `X-SnapBridge-Token` with `/upload` and `/select`. Receivers keep up to 32 tokens. A token that was saved for a typed address moves to the receiver when discovery finds it, so you do not need to pair again.
+3. When the code matches, the receiver returns a long random token. The sender saves it for that receiver and sends it as `X-SnapBridge-Token` with `/upload` and `/select`. Receivers keep up to 32 tokens.
 4. A request without a valid token gets `401 Unauthorized`. If the receiver answers 401, the sender forgets its token and asks for the code again.
 5. A wrong code gets `401` with the text `Wrong pairing code`. The sender shows `Wrong code. Check the code in the SnapBridge window on your receiver.`
 
@@ -190,7 +192,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 On Windows, use `gradlew.bat`.
 
-Using the app (version 1.2):
+Using the app (version 1.3):
 
 1. Open SnapBridge Receiver. It starts a foreground service and shows a silent ongoing notice, `SnapBridge Receiver is listening`, with the pair code. The receiver stays on when you switch to other apps, including SnapBridge Shutter on the same phone. Tap `Stop` in the notice to stop the receiver; it starts again the next time you open the app.
 2. Allow the notification permission when Android asks (Android 13 and newer). Without it, photos still arrive and are saved, but no notice is shown.
@@ -235,7 +237,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 On Windows, use `gradlew.bat assembleDebug`.
 
-Using the phone app (version 1.5):
+Using the phone app (version 1.6):
 
 1. Connect the phone and the receiver to the same Wi-Fi network, **or** turn on the phone's Mobile Hotspot and join it from the receiver. You can switch between them while the app stays open: the sender finds the receiver again and fills in the new address by itself.
 2. Open SnapBridge Shutter and allow camera access.
@@ -317,6 +319,7 @@ All receivers accept `Expect: 100-continue` and have a 25 MB body limit. `/uploa
 - Several receivers on one network: the sender lists all of them under `Devices` and marks the chosen one with a check mark. If your saved receiver is not on the network now, the sender asks you to choose again.
 - Android receiver on a network with multicast blocked: the Android sender finds it with the port 8765 fallback search. The iOS sender may need the manual `IP:Port`.
 - iPhone / iPad receiver: keep `Keep listening in the background` on and allow Notifications, or keep the app on screen. If photos do not arrive, check Local Network permission. If the phone was locked for a long time and the app was unloaded, open the app again. Android receiver: allow notifications and background running in the battery settings.
+- Android says `App not installed as package conflicts with an existing package`: the installed app was signed with a different key. Uninstall the old SnapBridge app one time, then install the new APK from the release page. Newer updates install from the app.
 - `POST /upload` returns 404 or 405: use `POST` and the exact path `/upload`.
 - `POST /select` returns 400: send the `X-SnapBridge-Device-Id` header.
 - Security: a sender must pair with the 6-digit code before it can upload or select. The code and the tokens travel as plain HTTP headers on the local network, so use SnapBridge only on trusted networks. `New code` does not remove paired senders. On the Mac, to remove all paired senders, delete the SnapBridge preferences (for example with `defaults delete com.snapbridge.mac`). On the other receivers, paired senders are kept until you clear the app's data or reinstall it.
