@@ -258,7 +258,7 @@ fun MainActivity.onProbeFound(generation: Int, host: String) {
     } else {
         getString(R.string.probe_receiver)
     }
-    val mac = DiscoveredMac("host:$host:$PROBE_PORT", name, endpoint)
+    val mac = DiscoveredMac("host:$host:${MainActivity.PROBE_PORT}", name, endpoint)
     foundMacs[mac.id] = mac
     pickActiveMac()
 }

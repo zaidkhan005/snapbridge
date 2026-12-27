@@ -178,7 +178,7 @@ fun MainActivity.stopDiscovery() {
 
     val listener = discoveryListener
     discoveryListener = null
-    if (listener != null && ::nsdManager.isInitialized) {
+    if (listener != null) {
         try {
             nsdManager.stopServiceDiscovery(listener)
         } catch (e: Exception) {
