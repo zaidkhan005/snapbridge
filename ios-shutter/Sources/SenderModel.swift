@@ -197,10 +197,21 @@ final class SenderModel: ObservableObject {
 
     private static func pathSignature(_ path: NWPath) -> String {
         let interfaces = path.availableInterfaces
-            .map { "\($0.type.rawValue):\($0.name)" }
+            .map { "\(Self.interfaceName($0.type)):\($0.name)" }
             .sorted()
             .joined(separator: ",")
         return "\(path.status)|\(interfaces)"
+    }
+
+    private static func interfaceName(_ type: NWInterface.InterfaceType) -> String {
+        switch type {
+        case .wifi: return "wifi"
+        case .cellular: return "cellular"
+        case .wiredEthernet: return "wired"
+        case .loopback: return "loopback"
+        case .other: return "other"
+        @unknown default: return "unknown"
+        }
     }
 
     // MARK: - Status text
