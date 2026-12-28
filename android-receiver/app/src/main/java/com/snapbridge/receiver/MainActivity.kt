@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var sendersContainer: LinearLayout
     private lateinit var clearSenderButton: Button
     private lateinit var overlayPermissionCard: View
+    private lateinit var overlayPermissionHint: TextView
     private lateinit var overlayPermissionButton: Button
     private lateinit var latestPhoto: ImageView
     private lateinit var latestFrom: TextView
@@ -243,6 +244,7 @@ class MainActivity : ComponentActivity() {
         sendersContainer = findViewById(R.id.sendersContainer)
         clearSenderButton = findViewById(R.id.clearSenderButton)
         overlayPermissionCard = findViewById(R.id.overlayPermissionCard)
+        overlayPermissionHint = findViewById(R.id.overlayPermissionHint)
         overlayPermissionButton = findViewById(R.id.overlayPermissionButton)
         latestPhoto = findViewById(R.id.latestPhoto)
         latestFrom = findViewById(R.id.latestFrom)
@@ -359,9 +361,16 @@ class MainActivity : ComponentActivity() {
         renderStatus()
     }
 
-    /** Shows the popup permission card until popups over other apps are allowed. */
+    /** Always shows the popup permission card so the setting stays easy to find. */
     private fun renderOverlayPermission() {
-        overlayPermissionCard.visibility = if (Settings.canDrawOverlays(this)) View.GONE else View.VISIBLE
+        val allowed = Settings.canDrawOverlays(this)
+        overlayPermissionCard.visibility = View.VISIBLE
+        overlayPermissionHint.text = getString(
+            if (allowed) R.string.overlay_permission_allowed else R.string.overlay_permission_hint
+        )
+        overlayPermissionButton.text = getString(
+            if (allowed) R.string.overlay_permission_change else R.string.overlay_permission_allow
+        )
     }
 
     private fun renderLatestPhoto() {

@@ -33,9 +33,11 @@
     <string name="photo_received">Photo received from %1$s</string>
     <string name="photo_description">Last received photo</string>
 
-    <string name="overlay_permission_section">FLOATING PHOTO POPUP</string>
-    <string name="overlay_permission_hint">Allow SnapBridge Receiver to show a popup over other apps. A new photo then pops up on top of your chat. Hold the photo in the popup and drag it into your chat.</string>
-    <string name="overlay_permission_allow">Allow popup</string>
+    <string name="overlay_permission_section">DISPLAY OVER OTHER APPS</string>
+    <string name="overlay_permission_hint">Allow SnapBridge Receiver to show a photo popup over other apps. Then a new photo pops up on top of your chat. Hold the photo in the popup and drag it into your chat.</string>
+    <string name="overlay_permission_allowed">Allowed. New photos pop up over other apps. Hold the photo in the popup and drag it into your chat.</string>
+    <string name="overlay_permission_allow">Allow in settings</string>
+    <string name="overlay_permission_change">Change in settings</string>
 
     <string name="overlay_drag_hint">Hold + drag into your chat</string>
     <string name="overlay_photo_description">New photo popup</string>
