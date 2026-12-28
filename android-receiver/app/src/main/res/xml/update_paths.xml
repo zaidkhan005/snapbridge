@@ -3,4 +3,7 @@
     <cache-path
         name="update"
         path="update/" />
+    <files-path
+        name="recent"
+        path="recent/" />
 </paths>
