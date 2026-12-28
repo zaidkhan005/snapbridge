@@ -33,12 +33,22 @@
     <string name="photo_received">Photo received from %1$s</string>
     <string name="photo_description">Last received photo</string>
 
-    <string name="footer_hint">SnapBridge Receiver keeps listening in the background. Photos that arrive while you use other apps show as a silent notification. The newest photo is also saved to your gallery.</string>
+    <string name="overlay_permission_section">FLOATING PHOTO POPUP</string>
+    <string name="overlay_permission_hint">Allow SnapBridge Receiver to show a popup over other apps. A new photo then pops up on top of your chat. Hold the photo in the popup and drag it into your chat.</string>
+    <string name="overlay_permission_allow">Allow popup</string>
+
+    <string name="overlay_drag_hint">Hold + drag into your chat</string>
+    <string name="overlay_photo_description">New photo popup</string>
+    <string name="overlay_photo_title">SnapBridge photo</string>
+    <string name="overlay_close_description">Close photo popup</string>
+    <string name="overlay_from">New photo from %1$s</string>
+
+    <string name="footer_hint">SnapBridge Receiver keeps listening in the background. New photos pop up over other apps. Hold the photo and drag it into your chat. The newest photo is also saved to your gallery.</string>
 
     <string name="channel_listening">Listening notice</string>
     <string name="channel_listening_description">Shown while SnapBridge Receiver listens for photos in the background.</string>
     <string name="channel_photos">Incoming photos</string>
-    <string name="channel_photos_description">Shows photos that arrive while you use other apps. No sound.</string>
+    <string name="channel_photos_description">Fallback notice for photos that arrive while you use other apps, when the popup is not allowed. No sound.</string>
     <string name="notice_listening_title">SnapBridge Receiver is listening</string>
     <string name="notice_listening_text">Port 8765  •  Pair code %1$s</string>
     <string name="notice_stop">Stop</string>
