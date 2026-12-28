@@ -546,8 +546,50 @@ class ReceiverService : Service(), ReceiverHttpServer.Backend {
         if (activityVisible) {
             listener?.onPhotoReceived(file, from, time)
             listener?.onReceiverStateChanged()
-        } else {
+        } else if (!openInAiChatApp(file)) {
             showPhotoOverlay(file, from)
+        }
+    }
+
+    /**
+     * Opens the chosen AI chat app with the photo attached, so the user can send
+     * it without dragging. Returns true when the app opened. Android needs
+     * "Display over other apps" to open an app from the background.
+     */
+    private fun openInAiChatApp(file: File): Boolean {
+        if (!store.aiAutoOpen) return false
+        if (!Settings.canDrawOverlays(this)) return false
+        val target = AiChatApps.resolveTarget(this, store.aiTargetPackage) ?: return false
+        val uri = try {
+            FileProvider.getUriForFile(this, "$packageName.updates", file)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not share the photo with ${target.packageName}", e)
+            return false
+        }
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "image/jpeg"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newUri(
+                contentResolver,
+                getString(R.string.overlay_photo_title),
+                uri
+            )
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            setPackage(target.packageName)
+        }
+        if (send.resolveActivity(packageManager) == null) {
+            Log.w(TAG, "No share screen in ${target.packageName}")
+            return false
+        }
+        return try {
+            grantUriPermission(target.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startActivity(send)
+            removePhotoOverlay()
+            NotificationManagerCompat.from(this).cancel(NOTIF_PHOTO)
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not open ${target.packageName}", e)
+            false
         }
     }
 

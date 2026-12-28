@@ -22,6 +22,7 @@ import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.Switch
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -59,6 +60,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var overlayPermissionCard: View
     private lateinit var overlayPermissionHint: TextView
     private lateinit var overlayPermissionButton: Button
+    private lateinit var aiAutoOpenSwitch: Switch
+    private lateinit var aiAppsContainer: LinearLayout
+    private lateinit var aiAutoOpenHint: TextView
     private lateinit var latestPhoto: ImageView
     private lateinit var latestFrom: TextView
     private lateinit var latestTime: TextView
@@ -246,6 +250,9 @@ class MainActivity : ComponentActivity() {
         overlayPermissionCard = findViewById(R.id.overlayPermissionCard)
         overlayPermissionHint = findViewById(R.id.overlayPermissionHint)
         overlayPermissionButton = findViewById(R.id.overlayPermissionButton)
+        aiAutoOpenSwitch = findViewById(R.id.aiAutoOpenSwitch)
+        aiAppsContainer = findViewById(R.id.aiAppsContainer)
+        aiAutoOpenHint = findViewById(R.id.aiAutoOpenHint)
         latestPhoto = findViewById(R.id.latestPhoto)
         latestFrom = findViewById(R.id.latestFrom)
         latestTime = findViewById(R.id.latestTime)
@@ -284,6 +291,12 @@ class MainActivity : ComponentActivity() {
         }
         overlayPermissionButton.setOnClickListener {
             openOverlayPermissionSettings()
+        }
+        aiAutoOpenSwitch.setOnCheckedChangeListener { _, checked ->
+            if (store.aiAutoOpen != checked) {
+                store.aiAutoOpen = checked
+                renderAiApps()
+            }
         }
     }
 
@@ -356,6 +369,7 @@ class MainActivity : ComponentActivity() {
     private fun renderAll() {
         pairingCode.text = store.pairingCode
         renderOverlayPermission()
+        renderAiApps()
         renderSenders()
         renderLatestPhoto()
         renderStatus()
@@ -371,6 +385,54 @@ class MainActivity : ComponentActivity() {
         overlayPermissionButton.text = getString(
             if (allowed) R.string.overlay_permission_change else R.string.overlay_permission_allow
         )
+    }
+
+    /** Shows the AI chat apps, with one installed app chosen to open new photos. */
+    private fun renderAiApps() {
+        aiAutoOpenSwitch.isChecked = store.aiAutoOpen
+        val enabled = store.aiAutoOpen
+        val installed = AiChatApps.ALL.filter { AiChatApps.isInstalled(this, it.packageName) }
+        val target = AiChatApps.resolveTarget(this, store.aiTargetPackage)
+        val installedPackages = installed.map { it.packageName }.toSet()
+
+        aiAppsContainer.removeAllViews()
+        for (app in AiChatApps.ALL) {
+            val isInstalled = installedPackages.contains(app.packageName)
+            val selected = isInstalled && target?.packageName == app.packageName
+            val row = TextView(this).apply {
+                text = when {
+                    !isInstalled -> getString(R.string.ai_app_not_installed, app.name)
+                    selected -> getString(R.string.ai_app_selected, app.name)
+                    else -> app.name
+                }
+                setTextColor(
+                    ContextCompat.getColor(
+                        this@MainActivity,
+                        when {
+                            !isInstalled -> R.color.text_muted
+                            selected -> R.color.accent
+                            else -> R.color.text
+                        }
+                    )
+                )
+                textSize = 14f
+                setPadding(0, dp(10), 0, dp(10))
+                alpha = if (isInstalled && enabled) 1f else 0.5f
+                isClickable = isInstalled
+                if (isInstalled) {
+                    setOnClickListener {
+                        store.setAiTargetPackage(app.packageName)
+                        renderAiApps()
+                    }
+                }
+            }
+            aiAppsContainer.addView(row)
+        }
+        aiAutoOpenHint.text = if (installed.isEmpty()) {
+            getString(R.string.ai_none_installed)
+        } else {
+            getString(R.string.ai_auto_open_hint)
+        }
     }
 
     private fun renderLatestPhoto() {

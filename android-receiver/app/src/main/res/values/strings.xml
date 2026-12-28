@@ -39,6 +39,13 @@
     <string name="overlay_permission_allow">Allow in settings</string>
     <string name="overlay_permission_change">Change in settings</string>
 
+    <string name="ai_section">AI CHAT AUTO-OPEN</string>
+    <string name="ai_auto_open_title">Open new photos in an AI chat app automatically</string>
+    <string name="ai_auto_open_hint">A new photo opens the selected app with the photo attached and ready to send. SnapBridge Receiver cannot tap Send for you. Auto-open needs \"Display over other apps\" above. When auto-open is off, the photo pops up instead.</string>
+    <string name="ai_none_installed">No supported AI chat app is installed. Install one, or use the floating photo popup.</string>
+    <string name="ai_app_not_installed">%1$s  (not installed)</string>
+    <string name="ai_app_selected">✓ %1$s</string>
+
     <string name="overlay_drag_hint">Hold + drag into your chat</string>
     <string name="overlay_photo_description">New photo popup</string>
     <string name="overlay_photo_title">SnapBridge photo</string>

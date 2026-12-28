@@ -26,6 +26,8 @@ class ReceiverStore(context: Context) {
         private const val KEY_TOKENS = "paired_tokens"
         private const val KEY_SENDERS = "known_senders"
         private const val KEY_SELECTED = "selected_sender_id"
+        private const val KEY_AI_AUTO_OPEN = "ai_auto_open"
+        private const val KEY_AI_TARGET = "ai_target_package"
         private const val MAX_TOKENS = 32
         private const val MAX_SENDERS = 12
     }
@@ -88,6 +90,28 @@ class ReceiverStore(context: Context) {
             result
         } catch (e: Exception) {
             emptyList()
+        }
+    }
+
+    // MARK: - AI chat auto-open
+
+    /** True when a new photo should open the chosen AI chat app by itself. */
+    var aiAutoOpen: Boolean
+        @Synchronized get() = prefs.getBoolean(KEY_AI_AUTO_OPEN, true)
+        @Synchronized set(value) {
+            prefs.edit().putBoolean(KEY_AI_AUTO_OPEN, value).apply()
+        }
+
+    /** Package name of the chosen AI chat app. Null means pick the first installed one. */
+    val aiTargetPackage: String?
+        @Synchronized get() = prefs.getString(KEY_AI_TARGET, null)?.takeIf { it.isNotEmpty() }
+
+    @Synchronized
+    fun setAiTargetPackage(packageName: String?) {
+        if (packageName.isNullOrBlank()) {
+            prefs.edit().remove(KEY_AI_TARGET).apply()
+        } else {
+            prefs.edit().putString(KEY_AI_TARGET, packageName).apply()
         }
     }
 

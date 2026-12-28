@@ -1,3 +1,4 @@
+Version 1.7: new photos can open your AI chat app by themselves with the photo attached. The receiver screen has a new "AI chat auto-open" card with ChatGPT, Claude, Gemini, DeepSeek, Perplexity, Microsoft Copilot, Grok and Meta AI. It selects an installed app for you; tap another app to change it. SnapBridge Receiver cannot tap Send for you, so tap Send in the chat app. Auto-open needs "Display over other apps".
 Version 1.6: the receiver screen always shows a "Display over other apps" card, even after you allow it. Tap the button to open the Android setting at any time.
 Version 1.5: photos that arrive while you use other apps now show as a floating popup, not a notification. Hold the photo in the popup and drag it into your AI chat. Allow "Display over other apps" in the app to turn on the popup.
 Version 1.4: new app logo (a teal square with a white camera).
