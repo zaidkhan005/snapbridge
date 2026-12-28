@@ -5,12 +5,14 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.PixelFormat
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
@@ -26,21 +28,35 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Log
+import android.view.DragEvent
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.widget.ImageView
+import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Keeps the receiver on while the app is not on screen. It runs as a
  * foreground service with a silent ongoing notification, so photos can
  * arrive while the user is in other apps, for example the sender app on the
- * same phone. New photos pop up as a silent notification with the picture.
+ * same phone. New photos pop up in a floating window that the user can hold
+ * and drag into another app, for example an AI chat. If popups over other
+ * apps are not allowed, the photo shows as a silent notification instead.
  */
 class ReceiverService : Service(), ReceiverHttpServer.Backend {
 
@@ -101,6 +117,14 @@ class ReceiverService : Service(), ReceiverHttpServer.Backend {
     private var latestPhotoFile: File? = null
     private val networkCallbacks = ArrayList<ConnectivityManager.NetworkCallback>()
 
+    // Floating photo popup over other apps
+    private var windowManager: WindowManager? = null
+    private var overlayView: View? = null
+    private var overlayParams: WindowManager.LayoutParams? = null
+    private var overlayFile: File? = null
+    private var overlayBitmap: Bitmap? = null
+    private var overlayLongPress: Runnable? = null
+
     private val registerRetry = Runnable {
         if (nsdActive && !discoveryOk) {
             registerService()
@@ -131,6 +155,7 @@ class ReceiverService : Service(), ReceiverHttpServer.Backend {
         server = ReceiverHttpServer(SnapBridgeProtocol.PORT, this) { message ->
             Log.w(TAG, message)
         }
+        windowManager = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
         createChannels()
         clearRecentPhotos()
     }
@@ -151,6 +176,7 @@ class ReceiverService : Service(), ReceiverHttpServer.Backend {
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onDestroy() {
+        removePhotoOverlay()
         stopListeningNow()
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
@@ -160,6 +186,7 @@ class ReceiverService : Service(), ReceiverHttpServer.Backend {
     private fun stopListeningNow() {
         handler.removeCallbacks(registerRetry)
         handler.removeCallbacks(networkRefresh)
+        removePhotoOverlay()
         listening = false
         stopNetworkWatch()
         stopRegistration()
@@ -189,6 +216,7 @@ class ReceiverService : Service(), ReceiverHttpServer.Backend {
         activityVisible = visible
         if (visible) {
             NotificationManagerCompat.from(this).cancel(NOTIF_PHOTO)
+            removePhotoOverlay()
         }
     }
 
@@ -239,7 +267,7 @@ class ReceiverService : Service(), ReceiverHttpServer.Backend {
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
 
-        // Photo notices pop up at the top of the screen, without sound.
+        // Fallback photo notices pop up at the top of the screen, without sound.
         val photos = NotificationChannel(
             CHANNEL_PHOTOS,
             getString(R.string.channel_photos),
@@ -289,7 +317,7 @@ class ReceiverService : Service(), ReceiverHttpServer.Backend {
             .build()
     }
 
-    /** Shows the photo at the top of the screen when the app is not open. */
+    /** Fallback when popups over other apps are not allowed: shows the photo at the top of the screen. */
     private fun postPhotoNotification(file: File, from: String) {
         val bitmap: Bitmap? = try {
             BitmapFactory.decodeFile(file.absolutePath)
@@ -519,9 +547,228 @@ class ReceiverService : Service(), ReceiverHttpServer.Backend {
             listener?.onPhotoReceived(file, from, time)
             listener?.onReceiverStateChanged()
         } else {
+            showPhotoOverlay(file, from)
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Floating photo popup over other apps
+    // ---------------------------------------------------------------------
+
+    /** Shows the photo in a floating popup. Falls back to a notification when popups are not allowed. */
+    private fun showPhotoOverlay(file: File, from: String) {
+        if (!Settings.canDrawOverlays(this)) {
+            postPhotoNotification(file, from)
+            return
+        }
+        val wm = windowManager ?: getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+        val bitmap = decodeOverlayPhoto(file)
+        if (wm == null || bitmap == null) {
+            postPhotoNotification(file, from)
+            return
+        }
+        overlayFile = file
+        val existing = overlayView
+        if (existing != null) {
+            val oldBitmap = overlayBitmap
+            overlayBitmap = bitmap
+            existing.findViewById<ImageView>(R.id.overlayPhoto).setImageBitmap(bitmap)
+            existing.findViewById<TextView>(R.id.overlayFrom).text =
+                getString(R.string.overlay_from, from)
+            existing.animate().cancel()
+            existing.alpha = 0f
+            existing.animate().alpha(1f).setDuration(160).start()
+            try {
+                oldBitmap?.recycle()
+            } catch (e: Exception) {
+            }
+            return
+        }
+        try {
+            val view = LayoutInflater.from(this).inflate(R.layout.overlay_photo, null)
+            val photo = view.findViewById<ImageView>(R.id.overlayPhoto)
+            photo.setImageBitmap(bitmap)
+            view.findViewById<TextView>(R.id.overlayFrom).text =
+                getString(R.string.overlay_from, from)
+            view.findViewById<TextView>(R.id.overlayHint).text = getString(R.string.overlay_drag_hint)
+            view.findViewById<View>(R.id.overlayClose).setOnClickListener { removePhotoOverlay() }
+            attachOverlayTouch(view, photo)
+            val params = buildOverlayParams()
+            wm.addView(view, params)
+            overlayView = view
+            overlayParams = params
+            overlayBitmap = bitmap
+            view.alpha = 0f
+            view.animate().alpha(1f).setDuration(160).start()
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not show the photo popup", e)
+            overlayView = null
+            overlayParams = null
+            try {
+                bitmap.recycle()
+            } catch (ignored: Exception) {
+            }
             postPhotoNotification(file, from)
         }
     }
+
+    /** The photo popup is small, so a scaled copy is enough. */
+    private fun decodeOverlayPhoto(file: File): Bitmap? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            val longest = maxOf(bounds.outWidth, bounds.outHeight)
+            while (longest / (sample * 2) >= 720) sample *= 2
+            val options = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeFile(file.absolutePath, options)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not decode the popup photo", e)
+            null
+        }
+    }
+
+    private fun buildOverlayParams(): WindowManager.LayoutParams {
+        val metrics = resources.displayMetrics
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        )
+        params.gravity = Gravity.TOP or Gravity.START
+        params.x = (metrics.widthPixels - dp(196)).coerceAtLeast(0)
+        params.y = dp(96)
+        return params
+    }
+
+    /** Touch on the popup: move it around, or hold it to drag the photo into another app. */
+    private fun attachOverlayTouch(root: View, photo: ImageView) {
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        var startX = 0f
+        var startY = 0f
+        var startParamX = 0
+        var startParamY = 0
+        var moved = false
+        var dragging = false
+
+        val longPress = Runnable {
+            if (overlayView !== root || moved || dragging) return@Runnable
+            val file = overlayFile ?: return@Runnable
+            if (startPhotoDrag(photo, file)) {
+                dragging = true
+                root.animate().scaleX(0.94f).scaleY(0.94f).setDuration(90).start()
+            }
+        }
+        overlayLongPress = longPress
+
+        photo.setOnDragListener { _, event ->
+            when (event.action) {
+                DragEvent.ACTION_DRAG_STARTED -> true
+                DragEvent.ACTION_DRAG_ENDED -> {
+                    dragging = false
+                    root.animate().scaleX(1f).scaleY(1f).setDuration(90).start()
+                    true
+                }
+                else -> true
+            }
+        }
+
+        root.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = event.rawX
+                    startY = event.rawY
+                    val p = overlayParams
+                    startParamX = p?.x ?: 0
+                    startParamY = p?.y ?: 0
+                    moved = false
+                    dragging = false
+                    overlayLongPress?.let { handler.removeCallbacks(it) }
+                    handler.postDelayed(longPress, 320L)
+                    root.animate().cancel()
+                    root.alpha = 1f
+                    true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    if (dragging) return@setOnTouchListener true
+                    val dx = event.rawX - startX
+                    val dy = event.rawY - startY
+                    if (!moved && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                        moved = true
+                        overlayLongPress?.let { handler.removeCallbacks(it) }
+                    }
+                    if (moved) {
+                        val p = overlayParams ?: return@setOnTouchListener true
+                        val wm = windowManager ?: return@setOnTouchListener true
+                        val metrics = resources.displayMetrics
+                        val maxX = (metrics.widthPixels - root.width).coerceAtLeast(0)
+                        val maxY = (metrics.heightPixels - root.height).coerceAtLeast(0)
+                        p.x = (startParamX + dx.toInt()).coerceIn(0, maxX)
+                        p.y = (startParamY + dy.toInt()).coerceIn(0, maxY)
+                        try {
+                            wm.updateViewLayout(root, p)
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Could not move the photo popup", e)
+                        }
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    overlayLongPress?.let { handler.removeCallbacks(it) }
+                    true
+                }
+
+                else -> true
+            }
+        }
+    }
+
+    /** Starts a global drag of the photo file, so a chat app can take the drop. */
+    private fun startPhotoDrag(photo: View, file: File): Boolean {
+        return try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.updates", file)
+            val clip = ClipData.newUri(
+                contentResolver,
+                getString(R.string.overlay_photo_title),
+                uri
+            )
+            val flags = View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ
+            photo.startDragAndDrop(clip, View.DragShadowBuilder(photo), null, flags)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not start the photo drag", e)
+            false
+        }
+    }
+
+    private fun removePhotoOverlay() {
+        overlayLongPress?.let { handler.removeCallbacks(it) }
+        overlayLongPress = null
+        overlayFile = null
+        val view = overlayView
+        overlayView = null
+        overlayParams = null
+        if (view != null) {
+            try {
+                windowManager?.removeView(view)
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not remove the photo popup", e)
+            }
+        }
+        val bitmap = overlayBitmap
+        overlayBitmap = null
+        try {
+            bitmap?.recycle()
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 
     private fun notifyState() {
         if (activityVisible) {
