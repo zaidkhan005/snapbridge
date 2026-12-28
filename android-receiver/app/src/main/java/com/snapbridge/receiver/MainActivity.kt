@@ -8,11 +8,13 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -54,6 +56,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var chosenSender: TextView
     private lateinit var sendersContainer: LinearLayout
     private lateinit var clearSenderButton: Button
+    private lateinit var overlayPermissionCard: View
+    private lateinit var overlayPermissionButton: Button
     private lateinit var latestPhoto: ImageView
     private lateinit var latestFrom: TextView
     private lateinit var latestTime: TextView
@@ -161,6 +165,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         onReturnedToApp()
+        renderOverlayPermission()
         if (updater.updateRequired) {
             stopReceiver()
             if (updateStage == UpdateStage.NONE) {
@@ -237,6 +242,8 @@ class MainActivity : ComponentActivity() {
         chosenSender = findViewById(R.id.chosenSender)
         sendersContainer = findViewById(R.id.sendersContainer)
         clearSenderButton = findViewById(R.id.clearSenderButton)
+        overlayPermissionCard = findViewById(R.id.overlayPermissionCard)
+        overlayPermissionButton = findViewById(R.id.overlayPermissionButton)
         latestPhoto = findViewById(R.id.latestPhoto)
         latestFrom = findViewById(R.id.latestFrom)
         latestTime = findViewById(R.id.latestTime)
@@ -272,6 +279,28 @@ class MainActivity : ComponentActivity() {
         clearSenderButton.setOnClickListener {
             store.selectSenderById(null)
             renderSenders()
+        }
+        overlayPermissionButton.setOnClickListener {
+            openOverlayPermissionSettings()
+        }
+    }
+
+    /** Opens the Android screen that allows SnapBridge Receiver to show popups over other apps. */
+    private fun openOverlayPermissionSettings() {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not open the popup permission settings", e)
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+            } catch (ignored: Exception) {
+                Log.w(TAG, "Could not open the popup permission settings", ignored)
+            }
         }
     }
 
@@ -324,9 +353,15 @@ class MainActivity : ComponentActivity() {
 
     private fun renderAll() {
         pairingCode.text = store.pairingCode
+        renderOverlayPermission()
         renderSenders()
         renderLatestPhoto()
         renderStatus()
+    }
+
+    /** Shows the popup permission card until popups over other apps are allowed. */
+    private fun renderOverlayPermission() {
+        overlayPermissionCard.visibility = if (Settings.canDrawOverlays(this)) View.GONE else View.VISIBLE
     }
 
     private fun renderLatestPhoto() {
