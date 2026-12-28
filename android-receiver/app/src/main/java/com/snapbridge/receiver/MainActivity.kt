@@ -1,6 +1,7 @@
 package com.snapbridge.receiver
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -95,6 +96,7 @@ class MainActivity : ComponentActivity() {
     private var latestPhotoFile: File? = null
     private var lastPhotoFrom = ""
     private var lastPhotoTime = ""
+    private var overlayDialog: AlertDialog? = null
 
     private val indicatorHide = Runnable {
         indicator.animate().alpha(0f).setDuration(180).withEndAction {
@@ -179,6 +181,13 @@ class MainActivity : ComponentActivity() {
             startUpdateChecks()
             return
         }
+        if (!Settings.canDrawOverlays(this)) {
+            stopReceiver()
+            showOverlayRequiredDialog()
+            startUpdateChecks()
+            return
+        }
+        dismissOverlayDialog()
         startReceiver()
         startUpdateChecks()
     }
@@ -204,6 +213,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        dismissOverlayDialog()
         stopUpdateChecks()
         updater.release()
         updateHandler.removeCallbacksAndMessages(null)
@@ -298,6 +308,26 @@ class MainActivity : ComponentActivity() {
                 renderAiApps()
             }
         }
+    }
+
+    /** Urges the user to allow popups over other apps. The receiver stays off until then. */
+    private fun showOverlayRequiredDialog() {
+        if (overlayDialog?.isShowing == true) return
+        if (isFinishing || isDestroyed) return
+        overlayDialog = AlertDialog.Builder(this)
+            .setTitle(R.string.permission_title)
+            .setMessage(R.string.permission_message)
+            .setPositiveButton(R.string.permission_allow) { _, _ ->
+                openOverlayPermissionSettings()
+            }
+            .setNegativeButton(R.string.permission_not_now, null)
+            .setOnDismissListener { overlayDialog = null }
+            .show()
+    }
+
+    private fun dismissOverlayDialog() {
+        overlayDialog?.dismiss()
+        overlayDialog = null
     }
 
     /** Opens the Android screen that allows SnapBridge Receiver to show popups over other apps. */

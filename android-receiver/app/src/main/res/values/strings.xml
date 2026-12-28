@@ -38,6 +38,10 @@
     <string name="overlay_permission_allowed">Allowed. New photos pop up over other apps. Hold the photo in the popup and drag it into your chat.</string>
     <string name="overlay_permission_allow">Allow in settings</string>
     <string name="overlay_permission_change">Change in settings</string>
+    <string name="permission_title">Permission needed</string>
+    <string name="permission_message">SnapBridge Receiver needs \"Display over other apps\" to show new photos as a popup and to open your AI chat app by itself. Allow it in the next screen to use the receiver.</string>
+    <string name="permission_allow">Allow</string>
+    <string name="permission_not_now">Not now</string>
 
     <string name="ai_section">AI CHAT AUTO-OPEN</string>
     <string name="ai_auto_open_title">Open new photos in an AI chat app automatically</string>
