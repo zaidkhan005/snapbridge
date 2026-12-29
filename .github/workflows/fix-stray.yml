@@ -1,0 +1,24 @@
+name: Fix stray annotation
+on:
+  push:
+    paths:
+      - ".github/scripts/fix_stray.py"
+  workflow_dispatch:
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore MainActivity.kt and remove stray annotation
+        run: |
+          git checkout 0588426b995006c5afb6e7d89685ee34580f2587 -- android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivity.kt
+          python3 .github/scripts/fix_stray.py
+      - name: Commit and push
+        run: |
+          git config user.name "SnapBridge Bot"
+          git config user.email "bot@snapbridge.local"
+          git add android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivity.kt
+          git diff --cached --quiet || git commit -m "Android shutter 1.8: remove stray annotation (automated fix)"
+          git push
