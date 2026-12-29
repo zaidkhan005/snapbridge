@@ -204,6 +204,11 @@ fun MainActivity.bindCamera(provider: ProcessCameraProvider, choice: CameraChoic
     camera = bound
     imageCapture = capture
     cameraBound = true
+    torchEnabled = false
+    flashButton.text = getString(R.string.flash_off)
+    val hasFlash = try { bound.cameraInfo.hasFlashUnit() } catch (e: Exception) { false }
+    flashButton.isEnabled = hasFlash
+    flashButton.alpha = if (hasFlash) 1f else 0.45f
     observeZoom(bound)
     updateSwitchCameraButton()
 }

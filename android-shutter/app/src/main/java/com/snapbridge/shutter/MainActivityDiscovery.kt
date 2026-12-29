@@ -88,6 +88,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class DiscoveredMac(val id: String, val name: String, val endpoint: Endpoint)
@@ -467,6 +468,91 @@ fun MainActivity.endpointTokenKeys(endpoint: Endpoint): List<String> = listOf(
     "endpoint:${endpoint.display}",
     "host:${endpoint.host}:${endpoint.port}"
 )
+
+fun MainActivity.pairedMacs(): MutableList<Pair<String, String>> {
+    val raw = sharedPrefs.getString(MainActivity.PREF_PAIRED_MACS, null) ?: return mutableListOf()
+    val list = mutableListOf<Pair<String, String>>()
+    try {
+        val arr = JSONArray(raw)
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id").takeIf { it.isNotEmpty() } ?: continue
+            val name = o.optString("name").ifEmpty { id }
+            list.add(id to name)
+        }
+    } catch (e: Exception) {
+        Log.w(MainActivity.TAG, "Could not read paired Macs", e)
+    }
+    return list
+}
+
+fun MainActivity.savePairedMacs(list: List<Pair<String, String>>) {
+    val arr = JSONArray()
+    for ((id, name) in list) {
+        val o = JSONObject()
+        o.put("id", id)
+        o.put("name", name)
+        arr.put(o)
+    }
+    sharedPrefs.edit().putString(MainActivity.PREF_PAIRED_MACS, arr.toString()).apply()
+}
+
+fun MainActivity.addPairedMac(id: String, name: String) {
+    val list = pairedMacs()
+    if (list.none { it.first == id }) list.add(id to name)
+    savePairedMacs(list)
+}
+
+fun MainActivity.forgetPairedMac(id: String) {
+    savePairedMacs(pairedMacs().filter { it.first != id })
+    clearToken(id)
+}
+
+fun MainActivity.showPairedMacsDialog() {
+    val paired = pairedMacs()
+    if (paired.isEmpty()) {
+        showIndicator(getString(R.string.no_paired_macs), IndicatorKind.NEUTRAL)
+        return
+    }
+    val container = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(22), dp(8), dp(22), dp(8))
+    }
+    for ((id, name) in paired) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        val label = TextView(this).apply {
+            text = name
+            textSize = 14f
+            setTextColor(Color.BLACK)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val forget = Button(this).apply {
+            text = getString(R.string.forget_device)
+            textSize = 12f
+            setOnClickListener {
+                forgetPairedMac(id)
+                (row.parent as? ViewGroup)?.removeView(row)
+                showIndicator(getString(R.string.forgot_device, name), IndicatorKind.NEUTRAL)
+            }
+        }
+        row.addView(label)
+        row.addView(forget)
+        container.addView(row)
+    }
+    try {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.paired_devices_title)
+            .setView(container)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    } catch (e: Exception) {
+        Log.w(MainActivity.TAG, "Could not show paired devices dialog", e)
+    }
+}
 
 fun MainActivity.saveToken(key: String, token: String) {
     val json = try {

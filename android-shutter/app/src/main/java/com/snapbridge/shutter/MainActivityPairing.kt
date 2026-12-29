@@ -150,6 +150,7 @@ fun MainActivity.showPairingDialog(key: String, endpoint: Endpoint, name: String
                 if (isFinishing || isDestroyed) return@pairWith
                 if (token != null) {
                     saveToken(key, token)
+                    addPairedMac(key, name)
                     pairingPromptedKey = null
                     dialog.dismiss()
                     showIndicator(getString(R.string.pairing_success), IndicatorKind.SUCCESS)
