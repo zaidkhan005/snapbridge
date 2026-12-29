@@ -1,3 +1,4 @@
+Version 2.0: volume keys trigger the shutter. Flash/torch toggle. Tap-to-focus on preview. Manage paired Macs.
 Version 1.9: the shutter button can now be dragged anywhere on the screen.
 Version 1.8: you can now move the shutter button where you want it. The camera preview now shows the full area that the photo captures.
 Version 1.7: new app logo (a teal square with a white camera).
