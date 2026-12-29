@@ -1,0 +1,37 @@
+name: Restore feature files
+on:
+  push:
+    paths:
+      - ".github/restore.patch"
+      - ".github/workflows/restore-features.yml"
+  workflow_dispatch:
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore changed files to clean base and apply patch
+        run: |
+          set -e
+          for f in \
+            android-shutter/RELEASE_NOTES.txt \
+            android-shutter/app/build.gradle.kts \
+            android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivity.kt \
+            android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivityCamera.kt \
+            android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivityDiscovery.kt \
+            android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivityPairing.kt \
+            android-shutter/app/src/main/res/layout/activity_main.xml \
+            android-shutter/app/src/main/res/values/strings.xml; do
+            git checkout 7c89443 -- "$f"
+          done
+          git apply .github/restore.patch
+          rm -f .github/restore.patch
+      - name: Commit and push
+        run: |
+          git config user.name "SnapBridge Bot"
+          git config user.email "bot@snapbridge.local"
+          git add -A
+          git diff --cached --quiet || git commit -m "Android Shutter 2.0: restore feature changes"
+          git push
