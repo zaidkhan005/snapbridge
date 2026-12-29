@@ -264,19 +264,21 @@
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
-            <View
-                android:id="@+id/shutterButton"
-                android:layout_width="84dp"
-                android:layout_height="84dp"
-                android:layout_gravity="center"
-                android:background="@drawable/bg_shutter"
-                android:clickable="true"
-                android:contentDescription="@string/shutter_description"
-                android:elevation="8dp"
-                android:focusable="true"
-                android:foreground="?android:attr/selectableItemBackgroundBorderless" />
         </FrameLayout>
     </LinearLayout>
+
+    <View
+        android:id="@+id/shutterButton"
+        android:layout_width="84dp"
+        android:layout_height="84dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="100dp"
+        android:background="@drawable/bg_shutter"
+        android:clickable="true"
+        android:contentDescription="@string/shutter_description"
+        android:elevation="8dp"
+        android:focusable="true"
+        android:foreground="?android:attr/selectableItemBackgroundBorderless" />
 
     <LinearLayout
         android:id="@+id/permissionPanel"
