@@ -1,0 +1,304 @@
+diff --git a/android-shutter/RELEASE_NOTES.txt b/android-shutter/RELEASE_NOTES.txt
+index 9d5aa05..7178f22 100644
+--- a/android-shutter/RELEASE_NOTES.txt
++++ b/android-shutter/RELEASE_NOTES.txt
+@@ -1,3 +1,4 @@
++Version 2.0: volume keys trigger the shutter. Flash/torch toggle. Tap-to-focus on preview. Manage paired Macs.
+ Version 1.9: the shutter button can now be dragged anywhere on the screen.
+ Version 1.8: you can now move the shutter button where you want it. The camera preview now shows the full area that the photo captures.
+ Version 1.7: new app logo (a teal square with a white camera).
+diff --git a/android-shutter/app/build.gradle.kts b/android-shutter/app/build.gradle.kts
+index 3ed7130..3fa0d28 100644
+--- a/android-shutter/app/build.gradle.kts
++++ b/android-shutter/app/build.gradle.kts
+@@ -9,7 +9,7 @@ val snapbridgeBuildId = providers.gradleProperty("snapbridgeBuildId")
+     .orNull?.trim().orEmpty().ifEmpty { "dev" }
+ val snapbridgeVersionCode = providers.gradleProperty("snapbridgeVersionCode")
+     .orNull?.toIntOrNull() ?: 6
+-val snapbridgeVersionName = "1.9"
++val snapbridgeVersionName = "2.0"
+ 
+ android {
+     namespace = "com.snapbridge.shutter"
+diff --git a/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivity.kt b/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivity.kt
+index b29d129..d209e0c 100644
+--- a/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivity.kt
++++ b/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivity.kt
+@@ -31,6 +31,7 @@ import android.text.InputFilter
+ import android.text.InputType
+ import android.text.TextWatcher
+ import android.util.Log
++import android.view.KeyEvent
+ import android.view.MotionEvent
+ import android.view.Surface
+ import android.view.View
+@@ -103,6 +104,7 @@ class MainActivity : ComponentActivity() {
+         const val PREF_PHONE_ID = "phone_device_id"
+         const val PREF_REQUIRED_VERSION = "required_update_version"
+         const val PREF_PAIR_TOKENS = "pair_tokens"
++        const val PREF_PAIRED_MACS = "paired_macs"
+         const val PREF_SHUTTER_X = "shutter_x"
+         const val PREF_SHUTTER_Y = "shutter_y"
+         const val MAX_UPLOAD_WIDTH = 1600
+@@ -137,6 +139,7 @@ class MainActivity : ComponentActivity() {
+     lateinit var zoomInButton: Button
+     lateinit var switchCameraButton: Button
+     lateinit var chooseDeviceButton: Button
++    lateinit var flashButton: Button
+ 
+     // Updates
+     lateinit var updateOverlay: View
+@@ -203,6 +206,7 @@ class MainActivity : ComponentActivity() {
+     var imageCapture: ImageCapture? = null
+     var camera: Camera? = null
+     var cameraBound = false
++    var torchEnabled = false
+     var isSending = false
+     var permissionAsked = false
+ 
+@@ -329,6 +333,17 @@ class MainActivity : ComponentActivity() {
+         super.onDestroy()
+     }
+ 
++    /** Use the volume keys as a shutter trigger while this app is in front. */
++    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
++        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
++            if (!updater.updateRequired && cameraBound && !isSending) {
++                onShutterPressed()
++                return true
++            }
++        }
++        return super.onKeyDown(keyCode, event)
++    }
++
+     /** Continues the update when the user comes back from the permission screen. */
+     fun onReturnedToApp() {
+         if (updateStage != UpdateStage.NEEDS_PERMISSION) return
+@@ -359,6 +374,7 @@ class MainActivity : ComponentActivity() {
+         zoomInButton = findViewById(R.id.zoomInButton)
+         switchCameraButton = findViewById(R.id.switchCameraButton)
+         chooseDeviceButton = findViewById(R.id.chooseDeviceButton)
++        flashButton = findViewById(R.id.flashButton)
+     }
+ 
+     fun setupInsets() {
+@@ -432,6 +448,7 @@ class MainActivity : ComponentActivity() {
+         setupDraggableShutter()
+         permissionButton.setOnClickListener { onPermissionButtonClicked() }
+         switchCameraButton.setOnClickListener { switchCamera() }
++        flashButton.setOnClickListener { toggleTorch() }
+         zoomOutButton.setOnClickListener { stepZoom(-10) }
+         zoomInButton.setOnClickListener { stepZoom(10) }
+         zoomBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+@@ -449,6 +466,10 @@ class MainActivity : ComponentActivity() {
+         switchCameraButton.isEnabled = false
+         switchCameraButton.alpha = 0.45f
+         chooseDeviceButton.setOnClickListener { showChooserDialog() }
++        chooseDeviceButton.setOnLongClickListener {
++            showPairedMacsDialog()
++            true
++        }
+         chooseDeviceButton.isEnabled = false
+         chooseDeviceButton.alpha = 0.45f
+         statusPill.setOnClickListener { if (foundMacs.isNotEmpty()) showChooserDialog() }
+@@ -607,6 +628,18 @@ class MainActivity : ComponentActivity() {
+         )
+     }
+ 
++    fun toggleTorch() {
++        val control = camera?.cameraControl ?: return
++        torchEnabled = !torchEnabled
++        try {
++            control.enableTorch(torchEnabled)
++        } catch (e: Exception) {
++            Log.w(TAG, "Torch toggle failed", e)
++            torchEnabled = !torchEnabled
++        }
++        flashButton.text = getString(if (torchEnabled) R.string.flash_on else R.string.flash_off)
++    }
++
+     fun setShutterBusy(busy: Boolean) {
+         shutterButton.isEnabled = !busy
+         shutterButton.alpha = if (busy) 0.55f else 1f
+diff --git a/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivityCamera.kt b/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivityCamera.kt
+index a2f5e2f..985f049 100644
+--- a/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivityCamera.kt
++++ b/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivityCamera.kt
+@@ -204,6 +204,11 @@ fun MainActivity.bindCamera(provider: ProcessCameraProvider, choice: CameraChoic
+     camera = bound
+     imageCapture = capture
+     cameraBound = true
++    torchEnabled = false
++    flashButton.text = getString(R.string.flash_off)
++    val hasFlash = try { bound.cameraInfo.hasFlashUnit() } catch (e: Exception) { false }
++    flashButton.isEnabled = hasFlash
++    flashButton.alpha = if (hasFlash) 1f else 0.45f
+     observeZoom(bound)
+     updateSwitchCameraButton()
+ }
+diff --git a/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivityDiscovery.kt b/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivityDiscovery.kt
+index 84843a7..4da62c8 100644
+--- a/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivityDiscovery.kt
++++ b/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivityDiscovery.kt
+@@ -88,6 +88,7 @@ import okhttp3.OkHttpClient
+ import okhttp3.Request
+ import okhttp3.RequestBody.Companion.toRequestBody
+ import okhttp3.Response
++import org.json.JSONArray
+ import org.json.JSONObject
+ 
+ data class DiscoveredMac(val id: String, val name: String, val endpoint: Endpoint)
+@@ -468,6 +469,91 @@ fun MainActivity.endpointTokenKeys(endpoint: Endpoint): List<String> = listOf(
+     "host:${endpoint.host}:${endpoint.port}"
+ )
+ 
++fun MainActivity.pairedMacs(): MutableList<Pair<String, String>> {
++    val raw = sharedPrefs.getString(MainActivity.PREF_PAIRED_MACS, null) ?: return mutableListOf()
++    val list = mutableListOf<Pair<String, String>>()
++    try {
++        val arr = JSONArray(raw)
++        for (i in 0 until arr.length()) {
++            val o = arr.optJSONObject(i) ?: continue
++            val id = o.optString("id").takeIf { it.isNotEmpty() } ?: continue
++            val name = o.optString("name").ifEmpty { id }
++            list.add(id to name)
++        }
++    } catch (e: Exception) {
++        Log.w(MainActivity.TAG, "Could not read paired Macs", e)
++    }
++    return list
++}
++
++fun MainActivity.savePairedMacs(list: List<Pair<String, String>>) {
++    val arr = JSONArray()
++    for ((id, name) in list) {
++        val o = JSONObject()
++        o.put("id", id)
++        o.put("name", name)
++        arr.put(o)
++    }
++    sharedPrefs.edit().putString(MainActivity.PREF_PAIRED_MACS, arr.toString()).apply()
++}
++
++fun MainActivity.addPairedMac(id: String, name: String) {
++    val list = pairedMacs()
++    if (list.none { it.first == id }) list.add(id to name)
++    savePairedMacs(list)
++}
++
++fun MainActivity.forgetPairedMac(id: String) {
++    savePairedMacs(pairedMacs().filter { it.first != id })
++    clearToken(id)
++}
++
++fun MainActivity.showPairedMacsDialog() {
++    val paired = pairedMacs()
++    if (paired.isEmpty()) {
++        showIndicator(getString(R.string.no_paired_macs), IndicatorKind.NEUTRAL)
++        return
++    }
++    val container = LinearLayout(this).apply {
++        orientation = LinearLayout.VERTICAL
++        setPadding(dp(22), dp(8), dp(22), dp(8))
++    }
++    for ((id, name) in paired) {
++        val row = LinearLayout(this).apply {
++            orientation = LinearLayout.HORIZONTAL
++            gravity = android.view.Gravity.CENTER_VERTICAL
++            setPadding(0, dp(6), 0, dp(6))
++        }
++        val label = TextView(this).apply {
++            text = name
++            textSize = 14f
++            setTextColor(Color.BLACK)
++            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
++        }
++        val forget = Button(this).apply {
++            text = getString(R.string.forget_device)
++            textSize = 12f
++            setOnClickListener {
++                forgetPairedMac(id)
++                (row.parent as? ViewGroup)?.removeView(row)
++                showIndicator(getString(R.string.forgot_device, name), IndicatorKind.NEUTRAL)
++            }
++        }
++        row.addView(label)
++        row.addView(forget)
++        container.addView(row)
++    }
++    try {
++        AlertDialog.Builder(this)
++            .setTitle(R.string.paired_devices_title)
++            .setView(container)
++            .setPositiveButton(android.R.string.ok, null)
++            .show()
++    } catch (e: Exception) {
++        Log.w(MainActivity.TAG, "Could not show paired devices dialog", e)
++    }
++}
++
+ fun MainActivity.saveToken(key: String, token: String) {
+     val json = try {
+         JSONObject(sharedPrefs.getString(MainActivity.PREF_PAIR_TOKENS, null) ?: "{}")
+diff --git a/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivityPairing.kt b/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivityPairing.kt
+index 86992e4..118c0d2 100644
+--- a/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivityPairing.kt
++++ b/android-shutter/app/src/main/java/com/snapbridge/shutter/MainActivityPairing.kt
+@@ -150,6 +150,7 @@ fun MainActivity.showPairingDialog(key: String, endpoint: Endpoint, name: String
+                 if (isFinishing || isDestroyed) return@pairWith
+                 if (token != null) {
+                     saveToken(key, token)
++                    addPairedMac(key, name)
+                     pairingPromptedKey = null
+                     dialog.dismiss()
+                     showIndicator(getString(R.string.pairing_success), IndicatorKind.SUCCESS)
+diff --git a/android-shutter/app/src/main/res/layout/activity_main.xml b/android-shutter/app/src/main/res/layout/activity_main.xml
+index 48cb4bd..fafb68e 100644
+--- a/android-shutter/app/src/main/res/layout/activity_main.xml
++++ b/android-shutter/app/src/main/res/layout/activity_main.xml
+@@ -264,6 +264,23 @@
+                 android:textSize="14sp"
+                 android:textStyle="bold" />
+ 
++            <Button
++                android:id="@+id/flashButton"
++                android:layout_width="wrap_content"
++                android:layout_height="44dp"
++                android:layout_gravity="end|center_vertical"
++                android:background="@drawable/bg_use_button"
++                android:backgroundTint="@null"
++                android:minWidth="76dp"
++                android:paddingStart="14dp"
++                android:paddingEnd="14dp"
++                android:stateListAnimator="@null"
++                android:text="@string/flash_off"
++                android:textAllCaps="false"
++                android:textColor="@color/white"
++                android:textSize="14sp"
++                android:textStyle="bold" />
++
+         </FrameLayout>
+     </LinearLayout>
+ 
+diff --git a/android-shutter/app/src/main/res/values/strings.xml b/android-shutter/app/src/main/res/values/strings.xml
+index edcb7d2..b665545 100644
+--- a/android-shutter/app/src/main/res/values/strings.xml
++++ b/android-shutter/app/src/main/res/values/strings.xml
+@@ -17,11 +17,17 @@
+     <string name="choose_device_title">Choose your Mac</string>
+     <string name="selected_device">Selected %1$s</string>
+     <string name="no_devices_found">No Macs found yet</string>
++    <string name="no_paired_macs">No paired Macs yet</string>
++    <string name="paired_devices_title">Paired Macs</string>
++    <string name="forget_device">Forget</string>
++    <string name="forgot_device">Forgot %1$s</string>
+ 
+     <string name="manual_endpoint_hint">Mac IP:Port (port 8765)</string>
+     <string name="use_manual">Use</string>
+     <string name="shutter_description">Capture and send photo</string>
+     <string name="switch_camera">Flip</string>
++    <string name="flash_off">Flash</string>
++    <string name="flash_on">Flash on</string>
+     <string name="switch_camera_description">Switch camera</string>
+     <string name="zoom_out">Zoom out</string>
+     <string name="zoom_in">Zoom in</string>
