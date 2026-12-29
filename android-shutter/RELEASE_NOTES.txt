@@ -1,11 +1,9 @@
-Version 2.0: volume keys trigger the shutter. Flash/torch toggle. Tap-to-focus on preview. Manage paired Macs.
-Version 1.9: the shutter button can now be dragged anywhere on the screen.
-Version 1.8: you can now move the shutter button where you want it. The camera preview now shows the full area that the photo captures.
-Version 1.7: new app logo (a teal square with a white camera).
-Version 1.6: the in-app update now installs over the old app.
-All release packages are signed with the same key, so the Android installer does not report a package conflict.
-If your phone has version 1.5 or older, uninstall SnapBridge Shutter one time and install the new APK from the release page. Later updates install from the app.
-Automatic hotspot switching: the sender finds the receiver again when you move to the phone's Mobile Hotspot or to another Wi-Fi network. The address fills in by itself. Pairing is not needed again when the receiver was paired before.
-Automatic fallback search for networks where Bonjour is blocked, for example a phone hotspot or a receiver on the same phone.
-When a receiver is found, the sender follows it again instead of keeping an old typed address.
-Pair your phone with the Mac with the 6-digit code in the SnapBridge window.
+diff --git a/android-shutter/RELEASE_NOTES.txt b/android-shutter/RELEASE_NOTES.txt
+index 7178f22..a1b2c3d 100644
+--- a/android-shutter/RELEASE_NOTES.txt
++++ b/android-shutter/RELEASE_NOTES.txt
+@@ -1,3 +1,4 @@
++Version 2.1: volume shutter, flash/torch, paired-Macs management, full-frame preview, draggable shutter.
+ Version 2.0: volume keys trigger the shutter. Flash/torch toggle. Tap-to-focus on preview. Manage paired Macs.
+ Version 1.9: the shutter button can now be dragged anywhere on the screen.
+ Version 1.8: you can now move the shutter button where you want it. The camera preview now shows the full area that the photo captures.
