@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - ".github/scripts/fix_stray.py"
+      - ".github/workflows/fix-stray.yml"
   workflow_dispatch:
 jobs:
   fix:
