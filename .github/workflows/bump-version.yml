@@ -1,0 +1,23 @@
+name: Bump version
+on:
+  push:
+    paths:
+      - ".github/scripts/bump_version.py"
+      - ".github/workflows/bump-version.yml"
+  workflow_dispatch:
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bump version
+        run: python3 .github/scripts/bump_version.py
+      - name: Commit and push
+        run: |
+          git config user.name "SnapBridge Bot"
+          git config user.email "bot@snapbridge.local"
+          git add android-shutter/app/build.gradle.kts
+          git diff --cached --quiet || git commit -m "Android shutter 1.9: movable shutter button + full-capture preview"
+          git push
